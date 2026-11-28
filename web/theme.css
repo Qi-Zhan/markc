@@ -918,6 +918,32 @@ rect.markc-plot-mark:hover {
   text-align: center;
 }
 
+/* ─── Inline Vector Diagrams (`::diagram[...]`) ─── */
+.markc-diagram-fig {
+  padding: 20px 18px 14px;
+}
+
+.markc-diagram-wrap svg {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.markc-diagram-wrap [data-markc-ref] {
+  cursor: pointer;
+}
+
+.markc-diagram-wrap [data-markc-ref] rect {
+  transition: stroke 0.14s ease, stroke-width 0.14s ease, filter 0.14s ease;
+}
+
+.markc-diagram-wrap [data-markc-ref]:hover > rect {
+  stroke: var(--accent) !important;
+  stroke-width: 1.65 !important;
+}
+
 /* ─── Unified HoverCard ─── */
 .markc-hover-card {
   position: absolute;

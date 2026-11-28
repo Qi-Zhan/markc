@@ -4,6 +4,7 @@ import { bibPlugin } from "./bib.js";
 import { calloutPlugin } from "./callout.js";
 import { chartPlugin } from "./chart/index.js";
 import { codeRefPlugin } from "./code-ref.js";
+import { diagramPlugin } from "./diagram.js";
 import { fencedCodePlugin } from "./fenced-code.js";
 import { headingsPlugin } from "./headings.js";
 import { refPlugin } from "./ref.js";
@@ -17,6 +18,7 @@ export function defaultPlugins(): DocPlugin[] {
     calloutPlugin(),
     bibPlugin(),
     codeRefPlugin(),
+    diagramPlugin(),
     algorithmPlugin(),
     chartPlugin(),
     fencedCodePlugin(),
@@ -30,6 +32,7 @@ export {
   calloutPlugin,
   chartPlugin,
   codeRefPlugin,
+  diagramPlugin,
   fencedCodePlugin,
   headingsPlugin,
   refPlugin,
