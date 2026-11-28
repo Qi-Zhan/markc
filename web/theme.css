@@ -443,6 +443,20 @@ body[data-toc-collapsed="true"] .markc-toc {
   margin: 3em 0;
 }
 
+/* Images: fit column width cleanly; cap tall un-sized portrait images automatically */
+.markc-article img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 24px auto;
+  border-radius: var(--radius-sm);
+}
+
+.markc-article img:not([width]) {
+  max-height: 580px;
+  width: auto;
+}
+
 /* Inline code */
 .markc-article :not(pre) > code {
   font-family: var(--font-mono);
