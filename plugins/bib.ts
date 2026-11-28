@@ -22,6 +22,15 @@ function isSafeUrl(url: string | undefined): url is string {
   return /^(https?:\/\/|#)/i.test(url.trim());
 }
 
+/** Derives a neutral, truthful link label (e.g. `arxiv.org ↗`, `docs.nvidia.com ↗`). */
+function formatLinkLabel(url: string): string {
+  try {
+    return `${new URL(url).hostname.replace(/^www\./i, "")} ↗`;
+  } catch {
+    return "Open ↗";
+  }
+}
+
 /**
  * Clean BibTeX parser handling escaped braces/quotes (`\{`, `\}`, `\"`),
  * skipping over entry bodies properly, and decoding common LaTeX accents.
@@ -167,7 +176,7 @@ export function bibPlugin(): DocPlugin {
           `<div class="markc-card-title">${escapeHtml(entry.title)}</div>`,
           `<div class="markc-card-meta">${escapeHtml(metaLine)}</div>`,
           entry.url
-            ? `<a class="markc-card-link" href="${escapeHtml(entry.url)}" target="_blank" rel="noreferrer">Open Paper ↗</a>`
+            ? `<a class="markc-card-link" href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(formatLinkLabel(entry.url))}</a>`
             : "",
         ].join("");
 
