@@ -925,7 +925,7 @@ rect.markc-plot-mark:hover {
 
 .markc-diagram-wrap svg {
   width: 100%;
-  max-width: 640px;
+  max-width: 100%;
   height: auto;
   display: block;
   margin: 0 auto;
