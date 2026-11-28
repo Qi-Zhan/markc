@@ -11,6 +11,7 @@
  *      algorithm plates, tight box-drawing diagram leading, and subtle surface hierarchy.
  */
 :root {
+  color-scheme: light;
   --bg: #fbfaf7;
   --surface: #f3f1eb;
   --surface-elevated: #ffffff;
@@ -58,6 +59,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0f1115;
   --surface: #161920;
   --surface-elevated: #1b1f27;
@@ -256,13 +258,62 @@ body {
   justify-self: end;
   width: 224px;
   margin-right: 52px;
+  padding-right: 10px;
   position: sticky;
   top: 88px;
   max-height: calc(100vh - 116px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   font-size: 12.75px;
   line-height: 1.5;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.markc-toc:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.markc-toc::-webkit-scrollbar {
+  width: 4px;
+}
+
+.markc-toc::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.markc-toc::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.markc-toc:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 32%, transparent);
+}
+
+/* Keep horizontal scrollbars on nav, code blocks, and display math equally subtle */
+.markc-nav-links {
+  scrollbar-width: none;
+}
+
+.markc-nav-links::-webkit-scrollbar {
+  display: none;
+}
+
+.markc-article pre::-webkit-scrollbar,
+.katex-display::-webkit-scrollbar {
+  height: 5px;
+}
+
+.markc-article pre::-webkit-scrollbar-track,
+.katex-display::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.markc-article pre::-webkit-scrollbar-thumb,
+.katex-display::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 28%, transparent);
+  border-radius: 999px;
 }
 
 body[data-toc-collapsed="true"] .markc-toc {
