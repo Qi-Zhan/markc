@@ -1,0 +1,37 @@
+{
+  "name": "markc",
+  "version": "0.1.0",
+  "description": "A two-pass Markdown document compiler with global symbols, hover previews, interactive plugins, and dual Web / Raw Markdown backends.",
+  "type": "module",
+  "bin": {
+    "markc": "./bin/markc.mjs"
+  },
+  "scripts": {
+    "cli": "tsx cli.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@observablehq/plot": "^0.6.16",
+    "gray-matter": "^4.0.3",
+    "jsdom": "^26.0.0",
+    "katex": "^0.16.21",
+    "rehype-katex": "^7.0.1",
+    "rehype-stringify": "^10.0.1",
+    "remark-directive": "^3.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.1",
+    "remark-stringify": "^11.0.0",
+    "shiki": "^3.2.1",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,435 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import matter from "gray-matter";
+import rehypeKatex from "rehype-katex";
+import rehypeStringify from "rehype-stringify";
+import remarkRehype from "remark-rehype";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
+
+import { parseMarkdown, slugify } from "./parser.js";
+import { emitRawMarkdown } from "./raw-emitter.js";
+import { SymbolTable } from "./symbols.js";
+import type {
+  CompileError,
+  CompileResult,
+  DocContext,
+  DocPlugin,
+  MarkcConfig,
+  ProjectContext,
+  WebPageIR,
+  XrefManifest,
+} from "./types.js";
+
+const DOC_ID_RE = /^[A-Za-z0-9_-]+$/;
+const RESERVED_DOC_IDS = new Set(["index", "bib", "xref"]);
+const GLOB_MAGIC_RE = /[*?[\]{}]/;
+const IGNORED_DIRS = new Set(["node_modules"]);
+
+const naturalCompare = (a: string, b: string): number =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+/** Recursively collects `.md` files inside a directory, skipping hidden entries. */
+async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
+  const entries = await fs.readdir(dirPath, { withFileTypes: true });
+  entries.sort((a, b) => naturalCompare(a.name, b.name));
+
+  const files: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".") || IGNORED_DIRS.has(entry.name)) {
+      continue;
+    }
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectMarkdownFiles(fullPath)));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+/**
+ * Expands `config.docs` (files, directories, or glob patterns) into a
+ * deduplicated list of absolute Markdown file paths.
+ */
+async function resolveDocFiles(
+  rootDir: string,
+  docsInput: string | string[],
+  reportError: (err: CompileError) => void,
+): Promise<string[]> {
+  const entries = Array.isArray(docsInput) ? docsInput : [docsInput];
+  const seen = new Set<string>();
+  const resolved: string[] = [];
+
+  const addFile = (absPath: string) => {
+    const normalized = path.normalize(absPath);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      resolved.push(normalized);
+    }
+  };
+
+  for (const entry of entries) {
+    if (GLOB_MAGIC_RE.test(entry)) {
+      const matches: string[] = [];
+      for await (const rel of fs.glob(entry, { cwd: rootDir })) {
+        const abs = path.resolve(rootDir, rel);
+        try {
+          const stat = await fs.stat(abs);
+          if (stat.isFile()) {
+            matches.push(abs);
+          }
+        } catch {
+          // Ignore disappeared match
+        }
+      }
+      matches.sort(naturalCompare);
+      if (matches.length === 0) {
+        reportError({
+          docId: entry,
+          plugin: "compiler",
+          message: `Glob pattern "${entry}" matched no files under ${rootDir}`,
+        });
+      }
+      for (const file of matches) {
+        addFile(file);
+      }
+      continue;
+    }
+
+    const abs = path.resolve(rootDir, entry);
+    let stat;
+    try {
+      stat = await fs.stat(abs);
+    } catch {
+      reportError({
+        docId: entry,
+        plugin: "compiler",
+        message: `Document path not found: "${entry}"`,
+      });
+      continue;
+    }
+
+    if (stat.isDirectory()) {
+      const files = await collectMarkdownFiles(abs);
+      if (files.length === 0) {
+        reportError({
+          docId: entry,
+          plugin: "compiler",
+          message: `Directory "${entry}" contains no .md files`,
+        });
+      }
+      for (const file of files) {
+        addFile(file);
+      }
+    } else if (stat.isFile()) {
+      addFile(abs);
+    } else {
+      reportError({
+        docId: entry,
+        plugin: "compiler",
+        message: `Unsupported document entry (not a file or directory): "${entry}"`,
+      });
+    }
+  }
+
+  return resolved;
+}
+
+/**
+ * Converts a Web-transformed mdast tree into semantic HTML + pre-rendered KaTeX math.
+ */
+const webHtmlCompiler = unified()
+  .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeKatex)
+  .use(rehypeStringify, { allowDangerousHtml: true });
+
+interface LoadedDoc {
+  ctx: DocContext;
+  ast: any;
+}
+
+/** Collects all directive names explicitly claimed by registered plugins. */
+function buildDirectiveRegistry(plugins: DocPlugin[]) {
+  const text = new Set<string>();
+  const leaf = new Set<string>();
+  const container = new Set<string>();
+
+  for (const p of plugins) {
+    for (const n of p.handles?.text ?? []) text.add(n);
+    for (const n of p.handles?.leaf ?? []) leaf.add(n);
+    for (const n of p.handles?.container ?? []) container.add(n);
+  }
+  return { text, leaf, container };
+}
+
+/** Reports a compile error for any unknown/typo directive (e.g. `:rfe[x]`, `:::algoritm`). */
+function validateKnownDirectives(
+  ctx: DocContext,
+  ast: any,
+  registry: ReturnType<typeof buildDirectiveRegistry>,
+): void {
+  const check = (
+    nodeType: "textDirective" | "leafDirective" | "containerDirective",
+    allowed: Set<string>,
+    prefix: string,
+  ) => {
+    visit(ast, nodeType, (node: any) => {
+      if (!allowed.has(node.name)) {
+        ctx.reportError({
+          docId: ctx.docId,
+          plugin: "compiler",
+          message: `Unknown directive "${prefix}${node.name}" (no registered plugin claims it)`,
+          line: node.position?.start?.line,
+        });
+      }
+    });
+  };
+
+  check("textDirective", registry.text, ":");
+  check("leafDirective", registry.leaf, "::");
+  check("containerDirective", registry.container, ":::");
+}
+
+/**
+ * Two-Pass + Dual-Backend Document Compiler Driver.
+ *
+ * Pipeline:
+ *   0. Plugin init (workspace-level resources like references.bib)
+ *   1. Pass 1 (single-file Collect): parse each .md, validate docId & directives, register symbols
+ *   2. Pass 2 (multi-file Linker): resolve all local & cross-doc references against SymbolTable
+ *   3. Backend A (Web IR): semantic HTML + per-page symbols.json + interactive widget payloads
+ *   4. Backend B (Raw Markdown): clean GFM fallback ready for Zhihu / WeChat / GitHub
+ */
+export async function compileProject(config: MarkcConfig): Promise<CompileResult> {
+  const errors: CompileError[] = [];
+  const reportError = (err: CompileError) => errors.push(err);
+  const symbols = new SymbolTable(reportError);
+  const store = new Map<string, unknown>();
+  const directiveRegistry = buildDirectiveRegistry(config.plugins);
+
+  const projectCtx: ProjectContext = {
+    config,
+    symbols,
+    errors,
+    store,
+    reportError,
+  };
+
+  // Phase 0: Workspace-level plugin initialization
+  for (const plugin of config.plugins) {
+    if (plugin.init) {
+      await plugin.init(projectCtx);
+    }
+  }
+
+  // Phase 1: Discover inputs + Single-file Parse + Directive Check + Collect
+  const docFiles = await resolveDocFiles(config.rootDir, config.docs, reportError);
+  const loadedDocs: LoadedDoc[] = [];
+  const seenDocIds = new Set<string>();
+
+  for (const filePath of docFiles) {
+    const docEntry = path.relative(config.rootDir, filePath) || filePath;
+    const rawFile = await fs.readFile(filePath, "utf8");
+    const parsed = matter(rawFile);
+
+    const baseName = path.basename(filePath, path.extname(filePath));
+    const docId =
+      typeof parsed.data.id === "string" && parsed.data.id.trim().length > 0
+        ? parsed.data.id.trim()
+        : slugify(baseName) || baseName;
+
+    if (!DOC_ID_RE.test(docId)) {
+      reportError({
+        docId,
+        plugin: "compiler",
+        message: `Invalid docId "${docId}" in ${docEntry} (allowed: A-Z, a-z, 0-9, _, -)`,
+      });
+      continue;
+    }
+    if (RESERVED_DOC_IDS.has(docId)) {
+      reportError({
+        docId,
+        plugin: "compiler",
+        message: `Reserved docId "${docId}" in ${docEntry} cannot be used`,
+      });
+      continue;
+    }
+    if (seenDocIds.has(docId)) {
+      reportError({
+        docId,
+        plugin: "compiler",
+        message: `Duplicate docId "${docId}" in ${docEntry}`,
+      });
+      continue;
+    }
+    seenDocIds.add(docId);
+
+    const ast = parseMarkdown(parsed.content);
+    const title =
+      typeof parsed.data.title === "string" ? parsed.data.title : docId;
+
+    const docCtx: DocContext = {
+      ...projectCtx,
+      docId,
+      filePath,
+      title,
+      frontmatter: parsed.data,
+      referencedSymbols: new Set<string>(),
+      citedBibKeys: [],
+      widgets: {},
+      rawAssets: {},
+    };
+
+    validateKnownDirectives(docCtx, ast, directiveRegistry);
+
+    for (const plugin of config.plugins) {
+      if (plugin.collect) {
+        await plugin.collect(docCtx, ast);
+      }
+    }
+
+    loadedDocs.push({ ctx: docCtx, ast });
+  }
+
+  // Honor optional numeric frontmatter `order` while keeping input order stable
+  loadedDocs.sort((a, b) => {
+    const orderA =
+      typeof a.ctx.frontmatter.order === "number"
+        ? a.ctx.frontmatter.order
+        : Number.POSITIVE_INFINITY;
+    const orderB =
+      typeof b.ctx.frontmatter.order === "number"
+        ? b.ctx.frontmatter.order
+        : Number.POSITIVE_INFINITY;
+    return orderA - orderB;
+  });
+
+  // Phase 2: Multi-file Linker / Reference Resolution
+  for (const { ctx, ast } of loadedDocs) {
+    for (const plugin of config.plugins) {
+      if (plugin.resolve) {
+        plugin.resolve(ctx, ast);
+      }
+    }
+  }
+
+  const xref: XrefManifest = {
+    version: "1",
+    symbols: symbols.all(),
+  };
+
+  // Stop before codegen if Pass 1 or Pass 2 reported any compile errors
+  if (errors.length > 0) {
+    return { pages: [], rawMarkdown: {}, rawAssets: {}, xref, errors };
+  }
+
+  // Phase 3: Dual Backends (clone AST so Web & Raw transforms stay isolated)
+  const pages: WebPageIR[] = [];
+  const rawMarkdown: Record<string, string> = {};
+  const rawAssets: Record<string, string> = {};
+
+  for (const { ctx, ast } of loadedDocs) {
+    // Backend A: Web IR
+    const webAst = structuredClone(ast);
+    for (const plugin of config.plugins) {
+      if (plugin.transformWeb) {
+        await plugin.transformWeb(ctx, webAst);
+      }
+    }
+    const hast = await webHtmlCompiler.run(webAst);
+    const html = String(webHtmlCompiler.stringify(hast));
+
+    pages.push({
+      docId: ctx.docId,
+      title: ctx.title,
+      frontmatter: ctx.frontmatter,
+      html,
+      symbols: symbols.pick(ctx.referencedSymbols),
+      widgets: ctx.widgets,
+    });
+
+    // Backend B: Raw Markdown
+    const rawAst = structuredClone(ast);
+    for (const plugin of config.plugins) {
+      if (plugin.transformRaw) {
+        plugin.transformRaw(ctx, rawAst);
+      }
+    }
+    rawMarkdown[ctx.docId] = emitRawMarkdown(rawAst);
+    Object.assign(rawAssets, ctx.rawAssets);
+  }
+
+  return { pages, rawMarkdown, rawAssets, xref, errors };
+}
+
+/**
+ * Copies configured static asset directories (e.g. `assets/`) into `targetDir`,
+ * preserving their path relative to `config.rootDir` (or basename if outside rootDir).
+ */
+export async function copyStaticAssets(
+  config: MarkcConfig | undefined,
+  targetDir: string,
+): Promise<void> {
+  if (!config?.assets) return;
+  const entries = Array.isArray(config.assets) ? config.assets : [config.assets];
+
+  for (const entry of entries) {
+    const absSrc = path.resolve(config.rootDir, entry);
+    let stat;
+    try {
+      stat = await fs.stat(absSrc);
+    } catch {
+      continue;
+    }
+    if (!stat.isDirectory()) continue;
+
+    const rel = path.relative(config.rootDir, absSrc);
+    const targetSub =
+      rel && !rel.startsWith("..") && !path.isAbsolute(rel)
+        ? rel
+        : path.basename(absSrc);
+    const dest = path.join(targetDir, targetSub);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    await fs.cp(absSrc, dest, { recursive: true });
+  }
+}
+
+/** Writes Layer 1 build artifacts (`ir/` + `raw/`) to disk. */
+export async function writeLayer1Outputs(
+  outDir: string,
+  result: CompileResult,
+  config?: MarkcConfig,
+): Promise<void> {
+  const irDir = path.join(outDir, "ir");
+  const rawDir = path.join(outDir, "raw");
+  await fs.mkdir(irDir, { recursive: true });
+  await fs.mkdir(rawDir, { recursive: true });
+
+  await copyStaticAssets(config, rawDir);
+
+  await fs.writeFile(
+    path.join(irDir, "xref.json"),
+    JSON.stringify(result.xref, null, 2),
+    "utf8",
+  );
+
+  for (const page of result.pages) {
+    await fs.writeFile(
+      path.join(irDir, `${page.docId}.json`),
+      JSON.stringify(page, null, 2),
+      "utf8",
+    );
+  }
+
+  for (const [docId, md] of Object.entries(result.rawMarkdown)) {
+    await fs.writeFile(path.join(rawDir, `${docId}.md`), md, "utf8");
+  }
+
+  for (const [relAssetPath, content] of Object.entries(result.rawAssets)) {
+    const dest = path.join(rawDir, relAssetPath);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    await fs.writeFile(dest, content, "utf8");
+  }
+}

@@ -1,0 +1,37 @@
+import type { DocPlugin } from "../core/types.js";
+import { algorithmPlugin } from "./algorithm.js";
+import { bibPlugin } from "./bib.js";
+import { calloutPlugin } from "./callout.js";
+import { chartPlugin } from "./chart/index.js";
+import { codeRefPlugin } from "./code-ref.js";
+import { fencedCodePlugin } from "./fenced-code.js";
+import { headingsPlugin } from "./headings.js";
+import { refPlugin } from "./ref.js";
+import { tocPlugin } from "./toc.js";
+
+/** Default plugin bundle registered in recommended order. */
+export function defaultPlugins(): DocPlugin[] {
+  return [
+    headingsPlugin(),
+    tocPlugin({ minDepth: 2, maxDepth: 3 }),
+    calloutPlugin(),
+    bibPlugin(),
+    codeRefPlugin(),
+    algorithmPlugin(),
+    chartPlugin(),
+    fencedCodePlugin(),
+    refPlugin(),
+  ];
+}
+
+export {
+  algorithmPlugin,
+  bibPlugin,
+  calloutPlugin,
+  chartPlugin,
+  codeRefPlugin,
+  fencedCodePlugin,
+  headingsPlugin,
+  refPlugin,
+  tocPlugin,
+};

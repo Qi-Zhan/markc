@@ -1,0 +1,368 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { compileProject, writeLayer1Outputs } from "../core/compiler.js";
+import { defaultPlugins } from "../plugins/index.js";
+import { renderStaticSite } from "../web/render-site.js";
+
+test("compiles multi-doc project with code slices, bib, algorithms, charts, assets, and both backends", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-full-"));
+  await fs.mkdir(path.join(tmpDir, "docs"), { recursive: true });
+  await fs.mkdir(path.join(tmpDir, "data"), { recursive: true });
+  await fs.mkdir(path.join(tmpDir, "assets"), { recursive: true });
+  await fs.mkdir(path.join(tmpDir, "repo", "pkg"), { recursive: true });
+
+  await fs.writeFile(path.join(tmpDir, "assets", "sample.txt"), "asset-ok", "utf8");
+
+  await fs.writeFile(
+    path.join(tmpDir, "repo", "pkg", "sample.py"),
+    [
+      "# @region: count_params",
+      "def count_parameters(n):",
+      "    return n * 2",
+      "# @endregion: count_params",
+      "",
+      "# @region: fa2_forward",
+      "def flash_attention_forward(q, k, v):",
+      "    return q",
+      "# @endregion: fa2_forward",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "references.bib"),
+    [
+      "@inproceedings{dao2022flashattention,",
+      "  title = {FlashAttention: Fast and Memory-Efficient Exact Attention},",
+      "  author = {Tri Dao and Christopher R{\\'e}},",
+      "  booktitle = {NeurIPS},",
+      "  year = {2022},",
+      "  url = {https://arxiv.org/abs/2205.14135}",
+      "}",
+      "@inproceedings{milakov2018online,",
+      "  title = {Online normalizer calculation for softmax},",
+      "  author = {Maxim Milakov and Natalia Gimelshein},",
+      "  year = {2018},",
+      "  url = {https://arxiv.org/abs/1805.02867}",
+      "}",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "data", "roofline.csv"),
+    [
+      "ai,tflops,label,target,note",
+      "12,18,Eager Attn,flash-attn#online-softmax,Memory-bound",
+      "847,209,GEMM step29,gemm#step29,Compute-bound",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "data", "steps.csv"),
+    [
+      "step,tflops,ms,label,annotate,target,note",
+      "0,0.291,407.47,step0,,step22,Naive",
+      "22,175.3,0.675,step22,22 B配对,step22,Register paired",
+      "29,209.0,0.566,step29,29 展开,step29,Final",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "model.md"),
+    [
+      "---",
+      "id: model",
+      "title: Model",
+      "order: 1",
+      "---",
+      "# Model",
+      "## KV Cache {#kv-cache}",
+      "KV Cache stores past keys and values.",
+      "::code[@infra/pkg/sample.py#count_params]{id=\"code-qwen3-params\" title=\"count_parameters\"}",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "gemm.md"),
+    [
+      "---",
+      "id: gemm",
+      "title: GEMM",
+      "order: 2",
+      "---",
+      "# GEMM",
+      ":::chart{id=\"gemm-steps\" mark=\"line\" src=\"data/steps.csv\" x=\"step\" y=\"tflops\" baseline=\"243.2\" baselineLabel=\"cuBLAS\" fallback=\"assets/steps.png\" title=\"GEMM Performance\"}",
+      ":::",
+      "See :ref[model#kv-cache] and :cite[dao2022flashattention].",
+      "## Step 22 {#step22}",
+      "Paired B register layout.",
+      "## Step 29 {#step29}",
+      "Four-slot unroll.",
+    ].join("\n"),
+    "utf8",
+  );
+
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "flash-attn.md"),
+    [
+      "---",
+      "id: flash-attn",
+      "title: FlashAttention",
+      "order: 3",
+      "---",
+      "# FlashAttention",
+      "## Online Softmax 与 $L_i$ 更新 {#online-softmax}",
+      "Online softmax :cite[milakov2018online, dao2022flashattention].",
+      ":::algorithm{id=\"fa2-fwd\" title=\"Algorithm 1: FlashAttention-2 Forward Pass\"}",
+      "```text",
+      "1. Load Q block",
+      "2. Rescale O using $L_i$ -> gemm#step29",
+      "```",
+      ":::",
+      "See :ref[第 2 行]{to=\"fa2-fwd:L2\"} and code below.",
+      "::code[@infra/pkg/sample.py#fa2_forward]{id=\"code-fa2\" title=\"fa2_forward\"}",
+      ":::chart{id=\"a800-roofline\" mark=\"roofline\" src=\"data/roofline.csv\" peakFlops=\"312\" memBw=\"2.0\" title=\"Roofline\"}",
+      ":::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const cfg = {
+    rootDir: tmpDir,
+    docs: ["docs/model.md", "docs/gemm.md", "docs/flash-attn.md"],
+    bib: "references.bib",
+    assets: "assets",
+    repos: { infra: "repo" },
+    baseUrl: "https://example.com/blog",
+    plugins: defaultPlugins(),
+  };
+
+  const result = await compileProject(cfg);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+  assert.equal(result.pages.length, 3);
+
+  // Global xref manifest
+  assert.ok(result.xref.symbols["model#kv-cache"]);
+  assert.ok(result.xref.symbols["model#code-qwen3-params"]);
+  assert.ok(result.xref.symbols["gemm#step22"]);
+  assert.ok(result.xref.symbols["flash-attn#fa2-fwd"]);
+  assert.ok(result.xref.symbols["flash-attn#fa2-fwd:L2"]);
+  assert.ok(result.xref.symbols["bib#dao2022flashattention"]);
+  assert.ok(result.xref.symbols["bib#milakov2018online"]);
+
+  // Clean Bib HoverCard
+  const bibCard = result.xref.symbols["bib#dao2022flashattention"].previewHtml;
+  assert.doesNotMatch(bibCard, /Paper Reference/i);
+  assert.doesNotMatch(bibCard, /markc-card-body/);
+  assert.match(bibCard, /Christopher Ré/);
+
+  // FlashAttention page: algorithm + code + Roofline SVG + structured TOC
+  const faPage = result.pages.find((p) => p.docId === "flash-attn")!;
+  assert.ok(faPage.symbols["flash-attn#fa2-fwd:L2"]);
+  assert.ok(faPage.symbols["gemm#step29"]);
+  assert.match(faPage.html, /class="markc-algorithm"/);
+  assert.match(faPage.html, /class="markc-code"/);
+  assert.match(faPage.html, /data-widget-type="roofline"/);
+  assert.match(faPage.html, /class="markc-plot-mark is-clickable"/);
+  assert.match(faPage.html, /data-markc-ref="gemm#step29"/);
+
+  // Auto-generated static SVG asset emitted for Raw Markdown when fallback is omitted
+  assert.ok(result.rawAssets["assets/a800-roofline.svg"]);
+  assert.match(result.rawAssets["assets/a800-roofline.svg"], /^<svg[\s\S]*<\/svg>$/);
+
+  // Structured TOC plugin avoids KaTeX duplicate text bug
+  const toc = faPage.widgets["toc"] as { items: Array<{ text: string }> };
+  assert.ok(toc.items.some((i) => i.text.includes("L_i") && !i.text.includes("LiL_i")));
+
+  // Raw Markdown degrades cleanly
+  const faRaw = result.rawMarkdown["flash-attn"];
+  assert.doesNotMatch(faRaw, /:::algorithm/);
+  assert.match(faRaw, /Algorithm 1: FlashAttention-2 Forward Pass/);
+  assert.match(faRaw, /def flash_attention_forward/);
+
+  const gemmRaw = result.rawMarkdown["gemm"];
+  assert.doesNotMatch(gemmRaw, /:ref\[|:cite\[|:::chart|\{#step22\}/);
+  assert.match(gemmRaw, /https:\/\/example\.com\/blog\/model\.html#kv-cache/);
+  assert.match(gemmRaw, /!\[GEMM Performance\]\(assets\/steps\.png\)/);
+  assert.match(gemmRaw, /## 参考文献/);
+
+  // Static assets copied into both dist/web/assets and dist/raw/assets
+  const outDir = path.join(tmpDir, "dist");
+  await writeLayer1Outputs(outDir, result, cfg);
+  await renderStaticSite(outDir, result, cfg);
+  assert.equal(await fs.readFile(path.join(outDir, "web/assets/sample.txt"), "utf8"), "asset-ok");
+  assert.equal(await fs.readFile(path.join(outDir, "raw/assets/sample.txt"), "utf8"), "asset-ok");
+  assert.ok(await fs.stat(path.join(outDir, "web/shell.js")));
+  assert.ok(await fs.stat(path.join(outDir, "web/bus.js")));
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+test("catches unknown directives, dangling refs/cites, missing code regions, and bad algorithm links", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-test-"));
+  await fs.mkdir(path.join(tmpDir, "repo"), { recursive: true });
+  await fs.writeFile(path.join(tmpDir, "repo", "a.py"), "x = 1\n", "utf8");
+
+  await fs.writeFile(
+    path.join(tmpDir, "bad.md"),
+    [
+      "---",
+      "id: bad",
+      "---",
+      "# Broken Doc",
+      "Typo directive: :rfe[something]",
+      "Bad ref: :ref[nonexistent]",
+      "Bad cite: :cite[no_such_paper]",
+      "Empty cite: :cite[]",
+      "::code[@infra/a.py#missing_region]",
+      ":::algorithm{id=\"bad-alg\" title=\"Bad\"}",
+      "```text",
+      "Step 1 -> missing-section",
+      "```",
+      ":::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const result = await compileProject({
+    rootDir: tmpDir,
+    docs: ["bad.md"],
+    repos: { infra: "repo" },
+    plugins: defaultPlugins(),
+  });
+
+  assert.ok(result.errors.some((e) => e.plugin === "compiler" && e.message.includes(":rfe")));
+  assert.ok(result.errors.some((e) => e.plugin === "ref"));
+  assert.ok(result.errors.some((e) => e.plugin === "bib" && e.message.includes("no_such_paper")));
+  assert.ok(result.errors.some((e) => e.plugin === "bib" && e.message.includes("Empty")));
+  assert.ok(result.errors.some((e) => e.plugin === "code-ref"));
+  assert.ok(result.errors.some((e) => e.plugin === "algorithm" && e.message.includes("missing-section")));
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+test("handles nested callouts in Raw Markdown and rejects reserved docIds", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-nested-"));
+  await fs.writeFile(
+    path.join(tmpDir, "nested.md"),
+    [
+      "---",
+      "id: nested",
+      "---",
+      "# Nested",
+      "::::insight[Outer]",
+      "Outer text",
+      ":::note[Inner]",
+      "Inner text",
+      ":::",
+      "::::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const okRes = await compileProject({
+    rootDir: tmpDir,
+    docs: ["nested.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.equal(okRes.errors.length, 0, JSON.stringify(okRes.errors));
+  assert.match(okRes.rawMarkdown["nested"], /> \*\*Insight · Outer\*\*/);
+  assert.match(okRes.rawMarkdown["nested"], /> > \*\*Note · Inner\*\*/);
+
+  await fs.writeFile(
+    path.join(tmpDir, "index.md"),
+    "---\nid: index\n---\n# Index\n",
+    "utf8",
+  );
+  const badIdRes = await compileProject({
+    rootDir: tmpDir,
+    docs: ["index.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.ok(badIdRes.errors.some((e) => e.message.includes("Reserved docId")));
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+test("discovers directories and globs, deduplicates, honors frontmatter order, and auto-links across files", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-dir-"));
+  await fs.mkdir(path.join(tmpDir, "docs", "nested"), { recursive: true });
+  await fs.mkdir(path.join(tmpDir, "docs", ".hidden"), { recursive: true });
+
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "02-second.md"),
+    [
+      "---",
+      "id: second",
+      "order: 2",
+      "---",
+      "# Second {#sec-two}",
+      "See :ref[first#sec-one] and :ref[third#sec-three].",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "01-first.md"),
+    [
+      "---",
+      "id: first",
+      "order: 1",
+      "---",
+      "# First {#sec-one}",
+      "Backlink to :ref[second#sec-two].",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "docs", "nested", "03-third.md"),
+    [
+      "---",
+      "id: third",
+      "order: 0",
+      "---",
+      "# Third {#sec-three}",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(path.join(tmpDir, "docs", ".hidden", "skip.md"), "# Skip\n", "utf8");
+  await fs.writeFile(path.join(tmpDir, "docs", "notes.txt"), "not markdown\n", "utf8");
+
+  const dirRes = await compileProject({
+    rootDir: tmpDir,
+    docs: "docs",
+    plugins: defaultPlugins(),
+  });
+  assert.equal(dirRes.errors.length, 0, JSON.stringify(dirRes.errors));
+  assert.deepEqual(
+    dirRes.pages.map((p) => p.docId),
+    ["third", "first", "second"],
+  );
+  const secondPage = dirRes.pages.find((p) => p.docId === "second")!;
+  assert.ok(secondPage.symbols["first#sec-one"]);
+  assert.ok(secondPage.symbols["third#sec-three"]);
+
+  const globRes = await compileProject({
+    rootDir: tmpDir,
+    docs: ["docs/01-first.md", "docs/**/*.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.equal(globRes.errors.length, 0, JSON.stringify(globRes.errors));
+  assert.equal(globRes.pages.length, 3);
+
+  const missingRes = await compileProject({
+    rootDir: tmpDir,
+    docs: ["docs/does-not-exist.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.ok(missingRes.errors.some((e) => e.plugin === "compiler" && e.message.includes("not found")));
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});

@@ -1,0 +1,310 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { visit } from "unist-util-visit";
+
+import { escapeHtml } from "../../core/parser.js";
+import type { DocContext, DocPlugin } from "../../core/types.js";
+import { MARK_REGISTRY } from "./marks.js";
+import { renderPlotHtml } from "./renderer.js";
+import type { ChartMarkKind, ChartRow, ParsedChartSpec } from "./types.js";
+
+export type { ChartMarkKind, ChartRow, ParsedChartSpec };
+
+/** Quote-aware RFC 4180 CSV line splitter. */
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function parseCsv(csvText: string): Array<Record<string, string>> {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const headers = splitCsvLine(lines[0]);
+  return lines.slice(1).map((line) => {
+    const cols = splitCsvLine(line);
+    const row: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      row[h] = cols[idx] ?? "";
+    });
+    return row;
+  });
+}
+
+/**
+ * Interactive Chart plugin (`:::chart{...}:::`) backed by Observable Plot.
+ *
+ * Lifecycle:
+ *   - Pass 1 (`collect`): reads CSV, infers axis types, validates numeric fields
+ *   - Pass 2 (`resolve`): statically checks every `target` against SymbolTable
+ *   - Web (`transformWeb`): renders inline SSR SVG with `data-markc-*` hooks
+ *   - Raw (`transformRaw`): links `fallback` image or auto-emits standalone `.svg`
+ */
+export function chartPlugin(): DocPlugin {
+  return {
+    name: "chart",
+    handles: { container: ["chart"] },
+
+    async collect(ctx: DocContext, ast: any) {
+      const nodes: any[] = [];
+      visit(ast, "containerDirective", (node: any) => {
+        if (node.name === "chart") nodes.push(node);
+      });
+
+      let unnamedCounter = 0;
+      const seenChartIds = new Set<string>();
+
+      for (const node of nodes) {
+        const attrs = node.attributes ?? {};
+        const id: string = attrs.id ?? `chart-${unnamedCounter++}`;
+        if (seenChartIds.has(id)) {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `Duplicate chart id "${id}" in document`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+        seenChartIds.add(id);
+
+        const rawMark = (attrs.mark ?? attrs.type ?? "line") as ChartMarkKind;
+        if (!MARK_REGISTRY.has(rawMark)) {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `Unsupported chart mark "${rawMark}" in chart "${id}"`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+
+        const src: string | undefined = attrs.src;
+        if (!src) {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `:::chart{id="${id}"} is missing required "src" attribute`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+
+        const csvPath = path.resolve(ctx.config.rootDir, src);
+        let csvText: string;
+        try {
+          csvText = await fs.readFile(csvPath, "utf8");
+        } catch {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `Chart CSV not found: ${src}`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+
+        const csvRows = parseCsv(csvText);
+        if (csvRows.length === 0) {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `Chart CSV "${src}" contains no data rows`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+
+        const xCol: string = attrs.x ?? (rawMark === "roofline" ? "ai" : "step");
+        const yCol: string = attrs.y ?? "tflops";
+        const seriesCol: string | undefined = attrs.series;
+        const labelCol: string | undefined = attrs.label ?? "label";
+        const annotateCol: string = attrs.annotate ?? "annotate";
+        const targetCol: string = attrs.target ?? "target";
+        const noteCol: string = attrs.note ?? "note";
+
+        const allNumericX = csvRows.every((r) => {
+          const v = Number(r[xCol]);
+          return r[xCol] !== "" && Number.isFinite(v);
+        });
+        const isCategoricalX = !allNumericX && rawMark !== "roofline";
+
+        const parsedRows: ChartRow[] = [];
+        for (let rIdx = 0; rIdx < csvRows.length; rIdx++) {
+          const r = csvRows[rIdx];
+          const yVal = Number(r[yCol]);
+          if (!Number.isFinite(yVal)) {
+            ctx.reportError({
+              docId: ctx.docId,
+              plugin: "chart",
+              message: `Chart "${id}" row ${rIdx + 2} has non-numeric "${yCol}" value "${r[yCol] ?? ""}"`,
+              line: node.position?.start?.line,
+            });
+            continue;
+          }
+
+          const xVal = isCategoricalX ? r[xCol] || `row${rIdx + 1}` : Number(r[xCol]);
+          if (!isCategoricalX && !Number.isFinite(xVal as number)) {
+            ctx.reportError({
+              docId: ctx.docId,
+              plugin: "chart",
+              message: `Chart "${id}" row ${rIdx + 2} has non-numeric "${xCol}" value "${r[xCol] ?? ""}"`,
+              line: node.position?.start?.line,
+            });
+            continue;
+          }
+
+          parsedRows.push({
+            raw: r,
+            xVal,
+            yVal,
+            series: seriesCol ? r[seriesCol] || undefined : undefined,
+            label: labelCol ? r[labelCol] || undefined : undefined,
+            annotate: r[annotateCol] || undefined,
+            note: r[noteCol] || undefined,
+            target: r[targetCol] || undefined,
+          });
+        }
+
+        const baselineValue = attrs.baseline ? Number(attrs.baseline) : undefined;
+        if (baselineValue !== undefined && !Number.isFinite(baselineValue)) {
+          ctx.reportError({
+            docId: ctx.docId,
+            plugin: "chart",
+            message: `Chart "${id}" has non-numeric baseline "${attrs.baseline}"`,
+            line: node.position?.start?.line,
+          });
+          continue;
+        }
+
+        const spec: ParsedChartSpec = {
+          id,
+          mark: rawMark,
+          title: attrs.title ?? id,
+          xCol,
+          yCol,
+          seriesCol,
+          labelCol,
+          annotateCol,
+          targetCol,
+          noteCol,
+          xScale: attrs.xScale,
+          yScale: attrs.yScale,
+          xLabel: attrs.xLabel,
+          yLabel: attrs.yLabel ?? attrs.yUnit ?? "TFLOP/s",
+          baselineValue,
+          baselineLabel: attrs.baselineLabel ?? "Baseline",
+          peakFlops: attrs.peakFlops ? Number(attrs.peakFlops) : undefined,
+          memBw: attrs.memBw ? Number(attrs.memBw) : undefined,
+          fallbackImage: attrs.fallback,
+          isCategoricalX,
+          rows: parsedRows,
+        };
+
+        node.data = { ...node.data, chartSpec: spec };
+      }
+    },
+
+    resolve(ctx: DocContext, ast: any) {
+      visit(ast, "containerDirective", (node: any) => {
+        if (node.name !== "chart") return;
+        const spec: ParsedChartSpec | undefined = node.data?.chartSpec;
+        if (!spec) return;
+
+        for (const row of spec.rows) {
+          if (!row.target) continue;
+          const sym = ctx.symbols.resolve(row.target, ctx.docId);
+          if (!sym) {
+            ctx.reportError({
+              docId: ctx.docId,
+              plugin: "chart",
+              message: `Chart "${spec.id}" point "${row.xVal}" points to unknown symbol "${row.target}"`,
+              line: node.position?.start?.line,
+            });
+            continue;
+          }
+          row.resolvedSymbolId = sym.id;
+          ctx.referencedSymbols.add(sym.id);
+        }
+
+        ctx.widgets[spec.id] = {
+          id: spec.id,
+          mark: spec.mark,
+          title: spec.title,
+          pointCount: spec.rows.length,
+        };
+      });
+    },
+
+    transformWeb(_ctx: DocContext, ast: any) {
+      visit(ast, "containerDirective", (node: any, index, parent) => {
+        if (node.name !== "chart" || !parent || typeof index !== "number") return;
+        const spec: ParsedChartSpec | undefined = node.data?.chartSpec;
+        if (!spec) return;
+
+        const plotHtml = renderPlotHtml(spec, false);
+        parent.children[index] = {
+          type: "html",
+          value: [
+            `<figure class="markc-widget" id="${escapeHtml(spec.id)}" data-widget-type="${escapeHtml(spec.mark)}" data-widget-id="${escapeHtml(spec.id)}">`,
+            `  <div class="markc-plot-wrap">${plotHtml}</div>`,
+            `  <figcaption>${escapeHtml(spec.title)}</figcaption>`,
+            `</figure>`,
+          ].join("\n"),
+        };
+      });
+    },
+
+    transformRaw(ctx: DocContext, ast: any) {
+      visit(ast, "containerDirective", (node: any, index, parent) => {
+        if (node.name !== "chart" || !parent || typeof index !== "number") return;
+        const spec: ParsedChartSpec | undefined = node.data?.chartSpec;
+        if (!spec) return;
+
+        let imageUrl = spec.fallbackImage;
+        if (!imageUrl) {
+          imageUrl = `assets/${spec.id}.svg`;
+          ctx.rawAssets[imageUrl] = renderPlotHtml(spec, true);
+        }
+
+        parent.children[index] = {
+          type: "paragraph",
+          children: [
+            {
+              type: "image",
+              url: imageUrl,
+              alt: spec.title,
+            },
+          ],
+        };
+      });
+    },
+  };
+}

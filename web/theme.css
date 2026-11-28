@@ -1,0 +1,1006 @@
+/*
+ * Layer 3: Editorial Monograph Theme for `markc`.
+ *
+ * Design principles:
+ *   1. True optical centering: on wide viewports (>= 1240px), a symmetric 3-track grid
+ *      (`1fr minmax(0, 720px) 1fr`) locks the reading column at exact screen center
+ *      while floating the TOC quietly in the left margin rail.
+ *   2. Responsive left drawer: below 1240px, the exact same `<aside class="markc-toc">`
+ *      becomes a smooth slide-over left drawer triggered from the top-left button.
+ *   3. Book-grade CJK + Math + Code rhythm: no noisy section rules, crisp booktabs
+ *      algorithm plates, tight box-drawing diagram leading, and subtle surface hierarchy.
+ */
+:root {
+  --bg: #fbfaf7;
+  --surface: #f3f1eb;
+  --surface-elevated: #ffffff;
+  --fg: #16181d;
+  --fg-secondary: #2c3038;
+  --muted: #6e7480;
+  --muted-faint: #9aa0ab;
+  --border: #e6e3da;
+  --border-strong: #d2cec3;
+
+  --accent: #1a4b9c;
+  --accent-hover: #123775;
+  --accent-soft: rgba(26, 75, 156, 0.085);
+  --baseline: #b94a12;
+
+  --code-inline-bg: #efede6;
+  --code-inline-fg: #1d222b;
+
+  --insight-border: #1a4b9c;
+  --insight-bg: rgba(26, 75, 156, 0.045);
+  --note-border: #526071;
+  --note-bg: rgba(82, 96, 113, 0.05);
+  --tip-border: #0f766e;
+  --tip-bg: rgba(15, 118, 110, 0.048);
+  --important-border: #6d28d9;
+  --important-bg: rgba(109, 40, 217, 0.045);
+  --warning-border: #b45309;
+  --warning-bg: rgba(180, 83, 9, 0.052);
+  --caution-border: #be123c;
+  --caution-bg: rgba(190, 18, 60, 0.048);
+  --question-border: #0369a1;
+  --question-bg: rgba(3, 105, 161, 0.045);
+  --hardware-border: #374151;
+  --hardware-bg: rgba(55, 65, 81, 0.052);
+
+  --shadow-card: 0 14px 36px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-subtle: 0 1px 2px rgba(15, 23, 42, 0.035);
+  --shadow-drawer: 16px 0 40px rgba(15, 23, 42, 0.14);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg: #0f1115;
+  --surface: #161920;
+  --surface-elevated: #1b1f27;
+  --fg: #eceef2;
+  --fg-secondary: #c7cdd6;
+  --muted: #868e9c;
+  --muted-faint: #5e6673;
+  --border: #242933;
+  --border-strong: #323946;
+
+  --accent: #7aa7ff;
+  --accent-hover: #a3c2ff;
+  --accent-soft: rgba(122, 167, 255, 0.13);
+  --baseline: #fb923c;
+
+  --code-inline-bg: #1c2029;
+  --code-inline-fg: #e2e8f0;
+
+  --insight-border: #7aa7ff;
+  --insight-bg: rgba(122, 167, 255, 0.075);
+  --note-border: #94a3b8;
+  --note-bg: rgba(148, 163, 184, 0.065);
+  --tip-border: #2dd4bf;
+  --tip-bg: rgba(45, 212, 191, 0.07);
+  --important-border: #c084fc;
+  --important-bg: rgba(192, 132, 252, 0.075);
+  --warning-border: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.075);
+  --caution-border: #fb7185;
+  --caution-bg: rgba(251, 113, 133, 0.075);
+  --question-border: #38bdf8;
+  --question-bg: rgba(56, 189, 248, 0.07);
+  --hardware-border: #9ca3af;
+  --hardware-bg: rgba(156, 163, 175, 0.075);
+
+  --shadow-card: 0 18px 42px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-subtle: none;
+  --shadow-drawer: 18px 0 48px rgba(0, 0, 0, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 16.25px;
+  line-height: 1.85;
+  letter-spacing: 0.003em;
+}
+
+/* ─── Top Navigation Bar ─── */
+.markc-nav {
+  position: sticky;
+  top: 0;
+  z-index: 120;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.markc-nav-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 9px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13.5px;
+}
+
+.markc-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  overflow-x: auto;
+}
+
+.markc-brand {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--fg) !important;
+  letter-spacing: -0.02em;
+  padding-right: 14px;
+  border-right: 1px solid var(--border);
+}
+
+.markc-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.markc-nav a:hover {
+  color: var(--fg);
+}
+
+.markc-nav a.is-active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.markc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.markc-icon-btn:hover {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.markc-toc-btn {
+  margin-right: -6px;
+}
+
+.markc-icon-sun {
+  display: none;
+}
+
+[data-theme="dark"] .markc-icon-moon {
+  display: none;
+}
+
+[data-theme="dark"] .markc-icon-sun {
+  display: block;
+}
+
+/* Whisper-thin reading progress line along bottom of nav */
+.markc-progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 1.5px;
+  background: var(--accent);
+  opacity: 0.75;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+
+/* ─── Centered Layout + Left TOC Rail / Drawer ─── */
+.markc-shell {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 720px) 1fr;
+  align-items: start;
+  padding: 56px 32px 128px;
+}
+
+.markc-shell.is-single {
+  display: block;
+  max-width: 784px;
+  margin: 0 auto;
+}
+
+.markc-article {
+  grid-column: 2;
+  min-width: 0;
+  width: 100%;
+}
+
+.markc-rail-spacer {
+  grid-column: 3;
+}
+
+/* Wide desktop (>= 1240px): quiet sticky TOC in left margin rail */
+.markc-toc {
+  grid-column: 1;
+  justify-self: end;
+  width: 224px;
+  margin-right: 52px;
+  position: sticky;
+  top: 88px;
+  max-height: calc(100vh - 116px);
+  overflow-y: auto;
+  font-size: 12.75px;
+  line-height: 1.5;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+body[data-toc-collapsed="true"] .markc-toc {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-8px);
+}
+
+.markc-toc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.markc-toc-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--muted-faint);
+}
+
+.markc-toc-close {
+  display: none;
+}
+
+.markc-toc ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--border);
+}
+
+.markc-toc li {
+  margin: 0;
+}
+
+.markc-toc a {
+  display: block;
+  padding: 5px 0 5px 14px;
+  margin-left: -1px;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.markc-toc li.is-sub a {
+  padding-left: 26px;
+  font-size: 12.25px;
+}
+
+.markc-toc a:hover {
+  color: var(--fg);
+}
+
+.markc-toc a.is-active {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  font-weight: 550;
+}
+
+.markc-toc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+/* Narrow / Split-screen (< 1240px): article stays centered, TOC slides out from left */
+@media (max-width: 1239px) {
+  .markc-shell {
+    display: block;
+    max-width: 768px;
+    margin: 0 auto;
+    padding: 40px 24px 108px;
+  }
+
+  .markc-rail-spacer {
+    display: none;
+  }
+
+  .markc-toc {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 200;
+    margin: 0;
+    max-height: none;
+    width: min(288px, 84vw);
+    padding: 18px 20px 32px;
+    background: var(--surface-elevated);
+    border-right: 1px solid var(--border);
+    box-shadow: var(--shadow-drawer);
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: translateX(-105%);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  body[data-toc-drawer="open"] .markc-toc {
+    transform: translateX(0);
+  }
+
+  .markc-toc-close {
+    display: inline-flex;
+  }
+}
+
+/* ─── Editorial Typography ─── */
+.markc-article h1 {
+  font-size: 2.12rem;
+  font-weight: 760;
+  line-height: 1.26;
+  letter-spacing: -0.026em;
+  margin: 0 0 28px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg);
+}
+
+.markc-article h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.018em;
+  margin: 2.75em 0 0.8em;
+  color: var(--fg);
+  scroll-margin-top: 80px;
+}
+
+.markc-article h3 {
+  font-size: 1.1rem;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  margin: 2em 0 0.6em;
+  color: var(--fg);
+  scroll-margin-top: 80px;
+}
+
+.markc-article p {
+  margin: 0 0 1.2em;
+  color: var(--fg-secondary);
+}
+
+.markc-article strong {
+  color: var(--fg);
+  font-weight: 640;
+}
+
+.markc-article ul,
+.markc-article ol {
+  padding-left: 1.45em;
+  margin: 0 0 1.25em;
+  color: var(--fg-secondary);
+}
+
+.markc-article li {
+  margin-bottom: 0.42em;
+}
+
+.markc-article blockquote {
+  margin: 1.5em 0;
+  padding: 2px 0 2px 18px;
+  border-left: 2.5px solid var(--border-strong);
+  color: var(--muted);
+}
+
+.markc-article hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 3em 0;
+}
+
+/* Inline code */
+.markc-article :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.845em;
+  background: var(--code-inline-bg);
+  color: var(--code-inline-fg);
+  padding: 2px 5.5px;
+  border-radius: 4px;
+}
+
+/* Code blocks & ASCII diagrams */
+.markc-article pre {
+  margin: 1.5em 0;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13.25px;
+  line-height: 1.65;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated) !important;
+  box-shadow: var(--shadow-subtle);
+}
+
+/* Tight line-height so box-drawing ASCII diagrams (`┌─┐│└─┘`) connect seamlessly */
+.markc-article pre.markc-diagram {
+  line-height: 1.38;
+  font-size: 13px;
+  background: var(--surface) !important;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .markc-article pre.shiki {
+  color: var(--shiki-dark) !important;
+  background-color: var(--surface) !important;
+}
+
+[data-theme="dark"] .markc-article pre.shiki .line > span {
+  color: var(--shiki-dark) !important;
+  background-color: transparent !important;
+}
+
+/* Booktabs Academic Tables */
+.markc-article table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 26px 0;
+  font-size: 14.25px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1.5px solid var(--fg);
+}
+
+.markc-article th {
+  font-weight: 650;
+  color: var(--fg);
+  border-top: 1.5px solid var(--fg);
+  border-bottom: 1px solid var(--border-strong);
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.markc-article td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+  color: var(--fg-secondary);
+}
+
+.markc-article tr:last-child td {
+  border-bottom: none;
+}
+
+/* Display Math */
+.katex-display {
+  margin: 1.6em 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 6px 0;
+  font-size: 1.03em;
+}
+
+/* ─── Cross-References & Citations ─── */
+.markc-ref,
+.markc-cite {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  padding: 0 1.5px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.markc-cite {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  vertical-align: 0.18em;
+  margin: 0 1px;
+  padding: 0 2px;
+  border-bottom: none;
+}
+
+.markc-ref:hover,
+.markc-cite:hover {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
+  color: var(--accent-hover);
+}
+
+/* ─── Editorial Callouts (8 semantic kinds with crisp stroke icons) ─── */
+.markc-callout {
+  --callout-color: var(--note-border);
+  --callout-surface: var(--note-bg);
+  margin: 28px 0;
+  padding: 15px 20px;
+  border-left: 2.5px solid var(--callout-color);
+  background: var(--callout-surface);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.markc-callout[data-kind="insight"] {
+  --callout-color: var(--insight-border);
+  --callout-surface: var(--insight-bg);
+}
+
+.markc-callout[data-kind="tip"] {
+  --callout-color: var(--tip-border);
+  --callout-surface: var(--tip-bg);
+}
+
+.markc-callout[data-kind="important"] {
+  --callout-color: var(--important-border);
+  --callout-surface: var(--important-bg);
+}
+
+.markc-callout[data-kind="warning"] {
+  --callout-color: var(--warning-border);
+  --callout-surface: var(--warning-bg);
+}
+
+.markc-callout[data-kind="caution"] {
+  --callout-color: var(--caution-border);
+  --callout-surface: var(--caution-bg);
+}
+
+.markc-callout[data-kind="question"] {
+  --callout-color: var(--question-border);
+  --callout-surface: var(--question-bg);
+}
+
+.markc-callout[data-kind="hardware"] {
+  --callout-color: var(--hardware-border);
+  --callout-surface: var(--hardware-bg);
+}
+
+.markc-callout-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.markc-callout-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--callout-color);
+  flex-shrink: 0;
+}
+
+.markc-callout-icon {
+  flex-shrink: 0;
+}
+
+.markc-callout-title {
+  font-weight: 660;
+  font-size: 14.25px;
+  color: var(--fg);
+}
+
+.markc-callout p:last-child {
+  margin-bottom: 0;
+}
+
+/* ─── Source Code Figure (`::code`) ─── */
+.markc-code {
+  margin: 28px 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-subtle);
+}
+
+.markc-code-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  padding: 7px 14px;
+}
+
+.markc-code pre {
+  margin: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  box-shadow: none;
+}
+
+.markc-code-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted-faint);
+}
+
+.markc-code .line {
+  display: inline-block;
+  width: 100%;
+  padding: 0.5px 6px;
+}
+
+.markc-code .line::before {
+  content: attr(data-line);
+  display: inline-block;
+  width: 24px;
+  margin-right: 14px;
+  text-align: right;
+  color: var(--muted-faint);
+  user-select: none;
+  font-size: 11px;
+}
+
+/* ─── LaTeX Booktabs Algorithm Plate (`:::algorithm`) ─── */
+.markc-algorithm {
+  margin: 30px 0;
+  border-top: 1.75px solid var(--fg);
+  border-bottom: 1.75px solid var(--fg);
+  background: transparent;
+}
+
+.markc-alg-header {
+  padding: 9px 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  color: var(--fg);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.markc-alg-body {
+  padding: 10px 0;
+  font-size: 14.25px;
+  line-height: 1.72;
+}
+
+.markc-alg-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2.5px 8px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease;
+  scroll-margin-top: 84px;
+}
+
+.markc-alg-line.is-linked {
+  cursor: pointer;
+}
+
+.markc-alg-line.is-linked:hover {
+  background: var(--accent-soft);
+}
+
+.markc-alg-ln {
+  flex: 0 0 20px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-faint);
+  user-select: none;
+}
+
+.markc-alg-text {
+  flex: 1 1 auto;
+  color: var(--fg-secondary);
+}
+
+.markc-alg-kw {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.markc-alg-badge {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent);
+  opacity: 0.45;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.markc-alg-line:hover .markc-alg-badge {
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+
+.markc-alg-caption {
+  padding: 7px 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+
+/* ─── Interactive Chart Widget (Observable Plot SSR SVG) ─── */
+.markc-widget {
+  margin: 30px 0 34px;
+  padding: 20px 20px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-subtle);
+  --plot-background: var(--surface-elevated);
+}
+
+.markc-plot-wrap svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.markc-plot-wrap svg text {
+  pointer-events: none;
+}
+
+/* Soften Observable Plot's default grid & axis strokes to match our editorial palette */
+.markc-plot-wrap [aria-label*="grid"] line {
+  stroke: var(--border);
+  stroke-opacity: 1;
+}
+
+.markc-plot-wrap [aria-label*="axis tick"] path,
+.markc-plot-wrap [aria-label*="axis tick"] line {
+  stroke: var(--border-strong);
+}
+
+.markc-plot-wrap [aria-label*="axis"] text {
+  fill: var(--muted);
+}
+
+.markc-plot-mark {
+  transition: opacity 0.14s ease, stroke-width 0.14s ease, fill 0.14s ease;
+}
+
+.markc-plot-mark.is-clickable {
+  cursor: pointer;
+}
+
+circle.markc-plot-mark:hover {
+  stroke-width: 3.5px;
+  fill: var(--accent);
+}
+
+rect.markc-plot-mark:hover {
+  opacity: 0.82;
+}
+
+.markc-widget figcaption {
+  margin-top: 10px;
+  font-size: 12.75px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ─── Unified HoverCard ─── */
+.markc-hover-card {
+  position: absolute;
+  z-index: 1000;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  font-size: 13.25px;
+  line-height: 1.6;
+}
+
+.markc-card-kicker {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-faint);
+  margin-bottom: 3px;
+}
+
+.markc-card-title {
+  font-weight: 680;
+  color: var(--fg);
+  margin-bottom: 3px;
+}
+
+.markc-card-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.markc-card-body {
+  margin: 5px 0 0;
+  color: var(--fg-secondary);
+}
+
+.markc-card-metric {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 12.75px;
+}
+
+.markc-card-metric span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.markc-card-code {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  color: var(--fg);
+}
+
+.markc-card-alg-line {
+  font-size: 13.5px;
+  padding: 7px 10px;
+  margin-top: 4px;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.markc-card-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.markc-card-link:hover {
+  text-decoration: underline;
+}
+
+/* ─── Jump Flash & Synchronized Highlight ─── */
+.markc-flash {
+  animation: markc-flash-bg 1.4s ease;
+  border-radius: var(--radius-sm);
+}
+
+.markc-highlighted {
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+}
+
+@keyframes markc-flash-bg {
+  0% { background: var(--accent-soft); }
+  100% { background: transparent; }
+}
+
+/* ─── References Section ─── */
+.markc-references {
+  margin-top: 64px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 13.75px;
+}
+
+.markc-references h2 {
+  margin-top: 8px;
+  font-size: 1.15rem;
+}
+
+.markc-references ol {
+  list-style: none;
+  padding-left: 0;
+}
+
+.markc-references li {
+  margin-bottom: 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  scroll-margin-top: 84px;
+  color: var(--muted);
+}
+
+.markc-references li strong {
+  font-weight: 600;
+}
+
+.markc-references a {
+  color: var(--fg);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-strong);
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.markc-references a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.markc-ref-num {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--muted-faint);
+  margin-right: 6px;
+}
+
+/* ─── Index Page ─── */
+.markc-index-list {
+  list-style: none;
+  padding: 0;
+  margin-top: 28px;
+}
+
+.markc-index-list li {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-subtle);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.markc-index-list li:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.markc-index-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 16px 20px;
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.markc-index-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-faint);
+}
