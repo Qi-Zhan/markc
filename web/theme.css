@@ -920,7 +920,10 @@ rect.markc-plot-mark:hover {
 
 /* ─── Inline Vector Diagrams (`::diagram[...]`) ─── */
 .markc-diagram-fig {
-  padding: 20px 18px 14px;
+  padding: 6px 0 4px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .markc-diagram-wrap svg {
@@ -936,12 +939,13 @@ rect.markc-plot-mark:hover {
 }
 
 .markc-diagram-wrap [data-markc-ref] rect {
-  transition: stroke 0.14s ease, stroke-width 0.14s ease, filter 0.14s ease;
+  transition: stroke 0.16s ease, stroke-opacity 0.16s ease, filter 0.16s ease;
 }
 
 .markc-diagram-wrap [data-markc-ref]:hover > rect {
   stroke: var(--accent) !important;
-  stroke-width: 1.65 !important;
+  stroke-opacity: 0.9 !important;
+  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08));
 }
 
 /* ─── Unified HoverCard ─── */
