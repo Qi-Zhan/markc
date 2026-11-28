@@ -235,14 +235,14 @@ body {
 /* ─── Centered Layout + Left TOC Rail / Drawer ─── */
 .markc-shell {
   display: grid;
-  grid-template-columns: 1fr minmax(0, 720px) 1fr;
+  grid-template-columns: 1fr minmax(0, 760px) 1fr;
   align-items: start;
-  padding: 56px 32px 128px;
+  padding: 56px 24px 128px;
 }
 
 .markc-shell.is-single {
   display: block;
-  max-width: 784px;
+  max-width: 808px;
   margin: 0 auto;
 }
 
@@ -260,8 +260,8 @@ body {
 .markc-toc {
   grid-column: 1;
   justify-self: end;
-  width: 224px;
-  margin-right: 52px;
+  width: 216px;
+  margin-right: 36px;
   padding-right: 10px;
   position: sticky;
   top: 88px;
@@ -395,7 +395,7 @@ body[data-toc-collapsed="true"] .markc-toc {
 @media (max-width: 1239px) {
   .markc-shell {
     display: block;
-    max-width: 768px;
+    max-width: 808px;
     margin: 0 auto;
     padding: 40px 24px 108px;
   }
