@@ -137,11 +137,28 @@ async function resolveDocFiles(
   return resolved;
 }
 
+const EXTERNAL_URL_RE = /^https?:\/\//i;
+
+/** Opens external HTTP(S) links in a new tab with `noopener noreferrer`. */
+function rehypeExternalLinks() {
+  return (tree: any) => {
+    visit(tree, "element", (node: any) => {
+      if (node.tagName !== "a") return;
+      const href = node.properties?.href;
+      if (typeof href === "string" && EXTERNAL_URL_RE.test(href)) {
+        node.properties.target = "_blank";
+        node.properties.rel = "noopener noreferrer";
+      }
+    });
+  };
+}
+
 /**
  * Converts a Web-transformed mdast tree into semantic HTML + pre-rendered KaTeX math.
  */
 const webHtmlCompiler = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeExternalLinks)
   .use(rehypeKatex)
   .use(rehypeStringify, { allowDangerousHtml: true });
 

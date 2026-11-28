@@ -101,7 +101,7 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
       "# GEMM",
       ":::chart{id=\"gemm-steps\" mark=\"line\" src=\"data/steps.csv\" x=\"step\" y=\"tflops\" baseline=\"243.2\" baselineLabel=\"cuBLAS\" fallback=\"assets/steps.png\" title=\"GEMM Performance\"}",
       ":::",
-      "See :ref[model#kv-cache] and :cite[dao2022flashattention].",
+      "See :ref[model#kv-cache], :cite[dao2022flashattention], and [Repo](https://github.com/example/repo).",
       "## Step 22 {#step22}",
       "Paired B register layout.",
       "## Step 29 {#step29}",
@@ -181,6 +181,14 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   // Structured TOC plugin avoids KaTeX duplicate text bug
   const toc = faPage.widgets["toc"] as { items: Array<{ text: string }> };
   assert.ok(toc.items.some((i) => i.text.includes("L_i") && !i.text.includes("LiL_i")));
+
+  // External HTTP(S) links open in new tab with noopener noreferrer; internal refs do not
+  const gemmPage = result.pages.find((p) => p.docId === "gemm")!;
+  assert.match(
+    gemmPage.html,
+    /<a href="https:\/\/github\.com\/example\/repo" target="_blank" rel="noopener noreferrer">Repo<\/a>/,
+  );
+  assert.doesNotMatch(gemmPage.html, /href="model\.html#kv-cache"[^>]*target="_blank"/);
 
   // Raw Markdown degrades cleanly
   const faRaw = result.rawMarkdown["flash-attn"];

@@ -253,7 +253,7 @@ export function bibPlugin(): DocPlugin {
             const e = bibMap.get(key);
             if (!e) return "";
             const titlePart = e.url
-              ? `<a href="${escapeHtml(e.url)}" target="_blank" rel="noreferrer">${escapeHtml(e.title)}</a>`
+              ? `<a href="${escapeHtml(e.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.title)}</a>`
               : escapeHtml(e.title);
             const meta = [e.author, e.venue, e.year].filter(Boolean).join(". ");
             return `<li id="bib-${escapeHtml(key)}" data-markc-symbol="bib#${escapeHtml(key)}"><span class="markc-ref-num">[${idx + 1}]</span> <strong>${titlePart}</strong>. ${escapeHtml(meta)}.</li>`;
