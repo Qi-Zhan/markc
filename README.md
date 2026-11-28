@@ -40,7 +40,7 @@ markc build   # 生成 dist/ir/ + dist/raw/ + dist/web/
    - [`toc.ts`](plugins/toc.ts)：独立可选目录插件，支持公式渲染。
    - [`ref.ts`](plugins/ref.ts)：`:ref[step22]` / `:ref[model#kv-cache]` 同篇与跨篇引用。
    - [`bib.ts`](plugins/bib.ts)：标准 BibTeX 解析，`:cite[key]` Hover 论文卡片 + 文末参考文献。
-   - [`callout.ts`](plugins/callout.ts)：8 种图标 Callout（`insight` / `note` / `tip` / `important` / `warning` / `caution` / `question` / `hardware`）。
+   - [`callout.ts`](plugins/callout.ts)：9 种图标 Callout（`insight` / `note` / `tip` / `important` / `warning` / `caution` / `question` / `hardware` / `construction`）。
    - [`code-ref.ts`](plugins/code-ref.ts) & [`fenced-code.ts`](plugins/fenced-code.ts)：`::code[@repo/file#region]` 防漂移抽取源码 + Shiki 双主题构建期高亮。
    - [`algorithm.ts`](plugins/algorithm.ts)：LaTeX booktabs 风格 `:::algorithm`，支持行级符号 `#algId:L<k>`。
    - [`chart/`](plugins/chart/index.ts)：Observable Plot 构建期 SSR 内联 SVG 图表（支持 `MARK_REGISTRY` 与 `annotate` 标注），Raw 自动降级为静态 SVG 或图片。

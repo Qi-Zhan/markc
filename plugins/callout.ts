@@ -67,13 +67,21 @@ const CALLOUT_DEFS: Record<string, CalloutDef> = {
     // GPU / chip die (SM limits, SRAM capacity, bandwidth specs)
     iconSvg: `<svg ${SVG_ATTRS}><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>`,
   },
+  construction: {
+    label: "Under Construction",
+    // Striped construction barrier (WIP / draft chapter)
+    iconSvg: `<svg ${SVG_ATTRS}><rect x="2" y="6" width="20" height="8" rx="1"/><path d="M17 14v7M7 14v7M17 3v3M7 3v3M10 14 2.3 6.3M14 6l7.7 7.7M8 6l8 8"/></svg>`,
+  },
 };
 
-// Convenient aliases (`:::danger` -> caution, `:::perf` -> hardware)
+// Convenient aliases (`:::danger` -> caution, `:::perf` -> hardware, `:::wip` -> construction)
 const CALLOUT_ALIASES: Record<string, string> = {
   danger: "caution",
   bug: "caution",
   perf: "hardware",
+  wip: "construction",
+  "under-construction": "construction",
+  draft: "construction",
 };
 
 function resolveCalloutKind(name: string): string | undefined {

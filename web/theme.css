@@ -46,6 +46,8 @@
   --question-bg: rgba(3, 105, 161, 0.045);
   --hardware-border: #374151;
   --hardware-bg: rgba(55, 65, 81, 0.052);
+  --construction-border: #ca8a04;
+  --construction-bg: rgba(202, 138, 4, 0.06);
 
   --shadow-card: 0 14px 36px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
   --shadow-subtle: 0 1px 2px rgba(15, 23, 42, 0.035);
@@ -94,6 +96,8 @@
   --question-bg: rgba(56, 189, 248, 0.07);
   --hardware-border: #9ca3af;
   --hardware-bg: rgba(156, 163, 175, 0.075);
+  --construction-border: #eab308;
+  --construction-bg: rgba(234, 179, 8, 0.08);
 
   --shadow-card: 0 18px 42px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
   --shadow-subtle: none;
@@ -686,6 +690,11 @@ body[data-toc-collapsed="true"] .markc-toc {
 .markc-callout[data-kind="hardware"] {
   --callout-color: var(--hardware-border);
   --callout-surface: var(--hardware-bg);
+}
+
+.markc-callout[data-kind="construction"] {
+  --callout-color: var(--construction-border);
+  --callout-surface: var(--construction-bg);
 }
 
 .markc-callout-header {
