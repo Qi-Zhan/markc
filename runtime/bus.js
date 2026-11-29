@@ -102,65 +102,48 @@
     card.style.left = left + "px";
   }
 
-  // --- Auto-reveal enclosing `<details>` or folded `::code` lines before scrolling/highlighting ---
+  // --- Auto-reveal enclosing `<details>` or focused `::code` block before scrolling/highlighting ---
+  function setCodeExpanded(fig, expanded) {
+    fig.classList.toggle("is-expanded", expanded);
+    const toggle = fig.querySelector(".markc-code-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+      const title = toggle.getAttribute(
+        expanded ? "data-title-collapse" : "data-title-expand",
+      );
+      if (title) {
+        toggle.setAttribute("title", title);
+        toggle.setAttribute("aria-label", title);
+      }
+    }
+  }
+
   function revealElement(el) {
+    let revealed = false;
     let cur = el;
     while (cur && cur !== document.body) {
-      if (cur.tagName && cur.tagName.toLowerCase() === "details") {
+      if (cur.tagName && cur.tagName.toLowerCase() === "details" && !cur.open) {
         cur.open = true;
+        revealed = true;
       }
       cur = cur.parentElement;
     }
-    const group = el.getAttribute && el.getAttribute("data-fold-group");
-    if (group !== null && el.classList && el.classList.contains("is-folded")) {
-      const fig = el.closest(".markc-code");
-      if (fig) setCodeFoldGroup(fig, group, true);
+    if (el.classList && el.classList.contains("is-folded")) {
+      const fig = el.closest(".markc-code.has-focus");
+      if (fig && !fig.classList.contains("is-expanded")) {
+        setCodeExpanded(fig, true);
+        revealed = true;
+      }
     }
+    return revealed;
   }
 
-  function syncCodeToggleButton(fig) {
-    const toggle = fig.querySelector(".markc-code-toggle");
-    if (!toggle) return;
-    const anyCollapsed = Boolean(fig.querySelector(".line.is-folded"));
-    toggle.setAttribute("aria-expanded", anyCollapsed ? "false" : "true");
-    toggle.textContent = anyCollapsed
-      ? toggle.getAttribute("data-label-expand")
-      : toggle.getAttribute("data-label-collapse");
-  }
-
-  function setCodeFoldGroup(fig, groupId, expanded) {
-    fig
-      .querySelectorAll('.line[data-fold-group="' + CSS.escape(groupId) + '"]')
-      .forEach((line) => line.classList.toggle("is-folded", !expanded));
-    fig
-      .querySelectorAll('.markc-code-gap[data-fold-group="' + CSS.escape(groupId) + '"]')
-      .forEach((gap) => {
-        gap.hidden = expanded;
-        gap.setAttribute("aria-expanded", expanded ? "true" : "false");
-      });
-    syncCodeToggleButton(fig);
-  }
-
-  document.querySelectorAll(".markc-code.has-focus").forEach((fig) => {
-    fig.querySelectorAll(".markc-code-gap").forEach((gap) => {
-      gap.addEventListener("click", () => {
-        const gid = gap.getAttribute("data-fold-group");
-        if (gid !== null) setCodeFoldGroup(fig, gid, true);
-      });
+  document.querySelectorAll(".markc-code.has-focus .markc-code-toggle").forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      const fig = toggle.closest(".markc-code.has-focus");
+      if (!fig) return;
+      setCodeExpanded(fig, !fig.classList.contains("is-expanded"));
     });
-
-    const toggle = fig.querySelector(".markc-code-toggle");
-    if (toggle) {
-      toggle.addEventListener("click", () => {
-        const shouldExpand = Boolean(fig.querySelector(".line.is-folded"));
-        const groups = new Set();
-        fig.querySelectorAll(".markc-code-gap").forEach((g) => {
-          const gid = g.getAttribute("data-fold-group");
-          if (gid !== null) groups.add(gid);
-        });
-        groups.forEach((gid) => setCodeFoldGroup(fig, gid, shouldExpand));
-      });
-    }
   });
 
   // --- Primitive 2: navigate(symbolId) ---
@@ -262,7 +245,7 @@
       }
     });
 
-  // Reveal target inside collapsed `<details>` or focused `::code` on initial hash or hashchange
+  // Reveal and scroll to target inside collapsed `<details>` or focused `::code` on hash load/change
   function revealCurrentHash() {
     const raw = window.location.hash.slice(1);
     if (!raw) return;
@@ -270,7 +253,12 @@
     const el =
       document.getElementById(targetId) ||
       document.querySelector('[data-markc-symbol="' + CSS.escape(currentDocId + "#" + targetId) + '"]');
-    if (el) revealElement(el);
+    if (!el) return;
+    const revealed = revealElement(el);
+    if (revealed || el.classList.contains("line")) {
+      el.scrollIntoView({ behavior: "auto", block: "center" });
+      flashElement(el);
+    }
   }
   revealCurrentHash();
   window.addEventListener("hashchange", revealCurrentHash);

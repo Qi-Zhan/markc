@@ -39,6 +39,11 @@ const EXT_TO_LANG: Record<string, string> = {
 const REGION_START_RE = /^\s*(?:\/\/|#)\s*@region:\s*(\S+)\s*$/;
 const REGION_END_RE = /^\s*(?:\/\/|#)\s*@endregion:\s*(\S+)\s*$/;
 
+/** Crisp 14x14 Rust mdBook-style eye / eye-off icons for toggling hidden lines. */
+const FOLD_ICON_SVG =
+  '<svg class="markc-code-icon-expand" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>' +
+  '<svg class="markc-code-icon-collapse" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>';
+
 /** Removes common leading whitespace across all non-empty lines. */
 function dedentLines(lines: string[]): string[] {
   let minIndent = Infinity;
@@ -54,6 +59,11 @@ function dedentLines(lines: string[]): string[] {
   );
 }
 
+interface RegionDiagnostic {
+  message: string;
+  sourceLine: number;
+}
+
 interface ExtractedSlice {
   code: string;
   startLine: number;
@@ -61,12 +71,13 @@ interface ExtractedSlice {
   lineCount: number;
   /** Map from nested `@region` name to 1-based line numbers inside the cleaned `code`. */
   subRegions: Map<string, Set<number>>;
+  diagnostics: RegionDiagnostic[];
 }
 
 /**
  * Cleans nested `@region` / `@endregion` markers from a raw slice of lines,
- * applies common-indent dedenting, and records the 1-based line indices of
- * every nested region inside the resulting code.
+ * validates that every nested region is properly opened and closed, applies
+ * common-indent dedenting, and records 1-based line indices inside `code`.
  */
 function cleanAndIndexSlice(
   rawLines: string[],
@@ -74,28 +85,55 @@ function cleanAndIndexSlice(
   lastSourceLine: number,
 ): ExtractedSlice {
   const cleaned: string[] = [];
-  const active = new Set<string>();
+  const active = new Map<string, number>(); // regionName -> source line number
   const subRegions = new Map<string, Set<number>>();
+  const diagnostics: RegionDiagnostic[] = [];
 
-  for (const rawLine of rawLines) {
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    const sourceLine = firstSourceLine + i;
+
     const startMatch = rawLine.match(REGION_START_RE);
     if (startMatch) {
       const name = startMatch[1];
-      active.add(name);
+      if (active.has(name)) {
+        diagnostics.push({
+          message: `Duplicate open "@region: ${name}" at line ${sourceLine} (already opened at line ${active.get(name)})`,
+          sourceLine,
+        });
+      } else {
+        active.set(name, sourceLine);
+      }
       if (!subRegions.has(name)) subRegions.set(name, new Set());
       continue;
     }
+
     const endMatch = rawLine.match(REGION_END_RE);
     if (endMatch) {
-      active.delete(endMatch[1]);
+      const name = endMatch[1];
+      if (!active.has(name)) {
+        diagnostics.push({
+          message: `Unexpected "@endregion: ${name}" at line ${sourceLine} with no matching "@region: ${name}"`,
+          sourceLine,
+        });
+      } else {
+        active.delete(name);
+      }
       continue;
     }
 
     cleaned.push(rawLine);
     const lineNo = cleaned.length;
-    for (const name of active) {
+    for (const name of active.keys()) {
       subRegions.get(name)!.add(lineNo);
     }
+  }
+
+  for (const [name, openLine] of active.entries()) {
+    diagnostics.push({
+      message: `Unclosed "@region: ${name}" opened at line ${openLine} (missing "@endregion: ${name}")`,
+      sourceLine: openLine,
+    });
   }
 
   const dedented = dedentLines(cleaned);
@@ -105,6 +143,7 @@ function cleanAndIndexSlice(
     endLine: lastSourceLine,
     lineCount: dedented.length,
     subRegions,
+    diagnostics,
   };
 }
 
@@ -151,7 +190,7 @@ function extractRegion(
  *   1. Shorthand: ::code[@infra/mini_qwen3/accounting.py#count_params]{id="code-qwen3-params" caption="..."}
  *   2. Explicit : ::code{repo="infra" file="mini_qwen3/accounting.py" region="count_params" id="..."}
  *   3. Focused  : ::code[@infra/file.py#outer]{focus="sub1,sub2"} — shows focused sub-regions by default
- *                 with clickable fold gaps to reveal the full runnable slice in place.
+ *                 with a single mdBook-style eye icon in the header to toggle full source in place.
  */
 export function codeRefPlugin(): DocPlugin {
   return {
@@ -247,6 +286,18 @@ export function codeRefPlugin(): DocPlugin {
           extracted = cleanAndIndexSlice(allLines, 1, allLines.length);
         }
 
+        if (extracted.diagnostics.length > 0) {
+          for (const diag of extracted.diagnostics) {
+            ctx.reportError({
+              docId: ctx.docId,
+              plugin: "code-ref",
+              message: `${relFile}: ${diag.message}`,
+              line: node.position?.start?.line,
+            });
+          }
+          continue;
+        }
+
         const focusAttr: string | undefined = node.attributes?.focus;
         let focusedLines: Set<number> | undefined;
         if (focusAttr) {
@@ -296,7 +347,8 @@ export function codeRefPlugin(): DocPlugin {
         node.data = { ...node.data, codeSlice: resolved, caption };
 
         if (localId) {
-          const previewSnippet = code.split("\n").slice(0, 8).join("\n");
+          const codeLines = code.split("\n");
+          const previewSnippet = codeLines.slice(0, 8).join("\n");
           ctx.symbols.register(
             {
               id: `${ctx.docId}#${localId}`,
@@ -315,6 +367,30 @@ export function codeRefPlugin(): DocPlugin {
             },
             node.position?.start?.line,
           );
+
+          // Register every line (`docId#localId:L<n>`) so `:ref[...]{to="code-id:L42"}` resolves & jumps cleanly
+          for (let i = 0; i < codeLines.length; i++) {
+            const lineNo = i + 1;
+            const localLineId = `${localId}:L${lineNo}`;
+            const rawLine = codeLines[i];
+            ctx.symbols.register(
+              {
+                id: `${ctx.docId}#${localLineId}`,
+                docId: ctx.docId,
+                localId: localLineId,
+                kind: "code",
+                title: `${caption} · Line ${lineNo}`,
+                summary: rawLine.trim() || `Line ${lineNo}`,
+                previewHtml: [
+                  `<div class="markc-card-kicker">${escapeHtml(resolved.displayPath)} · L${lineNo}</div>`,
+                  `<pre class="markc-card-code"><code>${escapeHtml(rawLine)}</code></pre>`,
+                ].join(""),
+                url: `${ctx.docId}.html#${localLineId}`,
+                meta: { rawAnchor: localId, file: relFile, line: lineNo },
+              },
+              node.position?.start?.line,
+            );
+          }
         }
       }
     },
@@ -336,70 +412,24 @@ export function codeRefPlugin(): DocPlugin {
         const focusedLines = slice.focusedLines;
 
         const lineTransformer = {
-          line(hastLine: any, lineNumber: number) {
+          line(this: any, hastLine: any, lineNumber: number) {
             hastLine.properties["data-line"] = String(lineNumber);
             if (localId) {
+              const localLineId = `${localId}:L${lineNumber}`;
+              hastLine.properties.id = localLineId;
               hastLine.properties["data-markc-symbol"] =
-                `${ctx.docId}#${localId}:L${lineNumber}`;
+                `${ctx.docId}#${localLineId}`;
+            }
+            if (focusedLines && !focusedLines.has(lineNumber)) {
+              this.addClassToHast(hastLine, "is-folded");
             }
           },
           code(hastCode: any) {
             if (!focusedLines) return;
-            const lineNodes = (hastCode.children ?? []).filter(
+            // Drop inter-line text ("\n") nodes so `display: none` folded lines leave zero blank gaps
+            hastCode.children = (hastCode.children ?? []).filter(
               (child: any) => child.type === "element",
             );
-            const nextChildren: any[] = [];
-            let groupId = 0;
-            let i = 0;
-
-            while (i < lineNodes.length) {
-              const lineNo = Number(lineNodes[i].properties?.["data-line"] ?? i + 1);
-              if (focusedLines.has(lineNo)) {
-                nextChildren.push(lineNodes[i]);
-                i++;
-                continue;
-              }
-
-              const start = i;
-              while (i < lineNodes.length) {
-                const ln = Number(lineNodes[i].properties?.["data-line"] ?? i + 1);
-                if (focusedLines.has(ln)) break;
-                i++;
-              }
-              const count = i - start;
-              const gid = String(groupId++);
-
-              nextChildren.push({
-                type: "element",
-                tagName: "button",
-                properties: {
-                  type: "button",
-                  className: ["markc-code-gap"],
-                  "data-fold-group": gid,
-                  "aria-expanded": "false",
-                },
-                children: [
-                  {
-                    type: "text",
-                    value: `⋯ 展开 ${count} 行`,
-                  },
-                ],
-              });
-
-              for (let k = start; k < i; k++) {
-                const lineEl = lineNodes[k];
-                const existing = Array.isArray(lineEl.properties.className)
-                  ? lineEl.properties.className
-                  : lineEl.properties.className
-                    ? [lineEl.properties.className]
-                    : [];
-                lineEl.properties.className = [...existing, "is-folded"];
-                lineEl.properties["data-fold-group"] = gid;
-                nextChildren.push(lineEl);
-              }
-            }
-
-            hastCode.children = nextChildren;
           },
         };
 
@@ -426,7 +456,7 @@ export function codeRefPlugin(): DocPlugin {
           : "";
         const focusClass = focusedLines ? " has-focus" : "";
         const toggleBtn = focusedLines
-          ? `<button type="button" class="markc-code-toggle" data-label-expand="展开全部 (${slice.lineCount} 行)" data-label-collapse="仅看核心" aria-expanded="false">展开全部 (${slice.lineCount} 行)</button>`
+          ? `<button type="button" class="markc-code-toggle" aria-expanded="false" aria-label="Show full code" title="展开全部 (${slice.lineCount} 行)" data-title-expand="展开全部 (${slice.lineCount} 行)" data-title-collapse="收起折叠行">${FOLD_ICON_SVG}</button>`
           : "";
 
         parent.children[index] = {

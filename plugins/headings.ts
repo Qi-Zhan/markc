@@ -6,6 +6,7 @@ import {
   renderInlineMathHtml,
   slugify,
 } from "../core/parser.js";
+import { rawAnchor } from "../core/raw-emitter.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
 
 const EXPLICIT_ID_RE = /\s*\{#([A-Za-z0-9_:-]+)\}\s*$/;
@@ -68,16 +69,13 @@ export function headingsPlugin(): DocPlugin {
 
       const implicitSlugCounts = new Map<string, number>();
 
-      for (let i = 0; i < topChildren.length; i++) {
-        const node = topChildren[i];
-        if (node.type !== "heading") continue;
-
+      visit(ast, "heading", (node: any, index, parent) => {
         const explicitId = stripExplicitHeadingId(node);
         const title = extractText(node).trim();
-        if (!title) continue;
+        if (!title) return;
 
         let localId = explicitId ?? slugify(title);
-        if (!localId) continue;
+        if (!localId) return;
 
         // Auto-disambiguate implicit duplicate heading slugs (explicit `{#id}` duplicates still error)
         if (!explicitId) {
@@ -91,15 +89,18 @@ export function headingsPlugin(): DocPlugin {
         node.data = { ...node.data, markcLocalId: localId };
 
         // Grab the first non-empty prose paragraph immediately under this heading
+        const siblings: any[] = Array.isArray(parent?.children) ? parent.children : [];
         let summary = "";
-        for (let j = i + 1; j < topChildren.length; j++) {
-          const sibling = topChildren[j];
-          if (sibling.type === "heading") break;
-          if (sibling.type !== "paragraph") break;
-          const candidate = extractSummaryText(sibling).trim();
-          if (candidate) {
-            summary = candidate;
-            break;
+        if (typeof index === "number") {
+          for (let j = index + 1; j < siblings.length; j++) {
+            const sibling = siblings[j];
+            if (sibling.type === "heading") break;
+            if (sibling.type !== "paragraph") break;
+            const candidate = extractSummaryText(sibling).trim();
+            if (candidate) {
+              summary = candidate;
+              break;
+            }
           }
         }
         const chars = [...summary];
@@ -130,7 +131,7 @@ export function headingsPlugin(): DocPlugin {
           },
           node.position?.start?.line,
         );
-      }
+      });
     },
 
     transformWeb(ctx: DocContext, ast: any) {
@@ -150,9 +151,10 @@ export function headingsPlugin(): DocPlugin {
     },
 
     transformRaw(_ctx: DocContext, ast: any) {
-      visit(ast, "heading", (node: any) => {
-        if (node.data?.markcLocalId) {
-          delete node.data.markcLocalId;
+      visit(ast, "heading", (node: any, index, parent) => {
+        if (node.data?.markcLocalId && parent && typeof index === "number") {
+          parent.children.splice(index, 0, rawAnchor(node.data.markcLocalId));
+          return index + 2;
         }
       });
     },

@@ -537,7 +537,8 @@ test("supports faceted bar-stack charts with top-of-bar annotations and optional
 });
 
 
-test("supports :::fold container, ::code dedent, and nested @region focus with compile-time validation", async () => {
+test("supports :::fold container (incl. nested headings), ::code dedent, line :ref, and validated nested @region focus", async () => {
+  const { JSDOM } = await import("jsdom");
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-fold-focus-"));
   await fs.mkdir(path.join(tmpDir, "repo"), { recursive: true });
   await fs.writeFile(
@@ -563,10 +564,11 @@ test("supports :::fold container, ::code dedent, and nested @region focus with c
       "---",
       "# Demo",
       ":::fold[查看推导]{id=\"proof-1\"}",
+      "## Nested Method {#nested-method}",
       "Hidden derivation with $x^2$.",
       ":::",
       "::code[@src/kernel.py#outer]{id=\"code-k\" focus=\"core\" caption=\"Kernel\"}",
-      "See :ref[proof-1] and :ref[code-k].",
+      "See :ref[proof-1], :ref[nested-method], :ref[code-k], and :ref[line 2]{to=\"code-k:L2\"}.",
     ].join("\n"),
     "utf8",
   );
@@ -580,20 +582,45 @@ test("supports :::fold container, ::code dedent, and nested @region focus with c
   assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
 
   const html = res.pages[0].html;
-  assert.match(html, /<details class="markc-fold" id="proof-1"/);
-  assert.match(html, /class="markc-fold-summary"/);
-  assert.match(html, /class="markc-code has-focus"/);
-  assert.match(html, /class="markc-code-toggle"/);
-  assert.match(html, /class="markc-code-gap"/);
-  assert.match(html, /⋯ 展开 2 行/);
-  assert.match(html, /is-folded/);
+  // Parse with real DOM so duplicate class attributes cannot slip past regex checks
+  const dom = new JSDOM(html);
+  const doc = dom.window.document;
+
+  const foldEl = doc.querySelector('details.markc-fold#proof-1');
+  assert.ok(foldEl, "details.markc-fold#proof-1 should exist");
+  assert.ok(foldEl.querySelector("#nested-method"), "nested heading inside :::fold should have id");
+
+  const codeFig = doc.querySelector("figure.markc-code.has-focus#code-k");
+  assert.ok(codeFig, "focused code figure should exist");
+  assert.ok(codeFig.querySelector("button.markc-code-toggle svg"), "icon toggle button should exist");
+
+  const allLines = Array.from(codeFig.querySelectorAll("span.line"));
+  const foldedLines = Array.from(codeFig.querySelectorAll("span.line.is-folded"));
+  const visibleLines = allLines.filter((el) => !el.classList.contains("is-folded"));
+  assert.equal(allLines.length, 4);
+  assert.equal(foldedLines.length, 2, "lines 1-2 must genuinely carry class 'line is-folded'");
+  assert.equal(visibleLines.length, 2, "only focused core lines 3-4 visible by default");
+  assert.equal(doc.getElementById("code-k:L2")?.getAttribute("data-line"), "2");
+
   // Markers stripped and dedented to column 0
   const rawMd = res.rawMarkdown["fold-demo"];
   assert.doesNotMatch(rawMd, /@region:/);
   assert.match(rawMd, /\ndef kernel\(a, b\):/);
   assert.match(rawMd, /<details>\n<summary>查看推导<\/summary>/);
 
-  // Compile-time validation catches missing focus sub-region
+  // Compile-time validation catches missing focus sub-region AND unclosed nested @region
+  await fs.writeFile(
+    path.join(tmpDir, "repo", "unclosed.py"),
+    [
+      "# @region: outer",
+      "x = 1",
+      "# @region: core",
+      "y = 2",
+      "tail = 3",
+      "# @endregion: outer",
+    ].join("\n"),
+    "utf8",
+  );
   await fs.writeFile(
     path.join(tmpDir, "bad.md"),
     [
@@ -601,6 +628,7 @@ test("supports :::fold container, ::code dedent, and nested @region focus with c
       "id: bad-focus",
       "---",
       "::code[@src/kernel.py#outer]{focus=\"nonexistent\"}",
+      "::code[@src/unclosed.py#outer]{focus=\"core\"}",
     ].join("\n"),
     "utf8",
   );
@@ -613,6 +641,11 @@ test("supports :::fold container, ::code dedent, and nested @region focus with c
   assert.ok(
     badRes.errors.some(
       (e) => e.plugin === "code-ref" && e.message.includes("nonexistent"),
+    ),
+  );
+  assert.ok(
+    badRes.errors.some(
+      (e) => e.plugin === "code-ref" && e.message.includes("Unclosed") && e.message.includes("core"),
     ),
   );
 
