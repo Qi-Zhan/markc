@@ -227,6 +227,44 @@ function renderTocWidget(page: WebPageIR): string {
   </aside>`;
 }
 
+/** Renders a restrained editorial prev/next chapter pager at the bottom of multi-doc pages. */
+function renderPagePager(
+  page: WebPageIR,
+  allPages: WebPageIR[],
+  isZh: boolean,
+): string {
+  if (allPages.length <= 1) return "";
+  const idx = allPages.findIndex((p) => p.docId === page.docId);
+  if (idx === -1) return "";
+
+  const prev = idx > 0 ? allPages[idx - 1]! : null;
+  const next = idx < allPages.length - 1 ? allPages[idx + 1]! : null;
+  if (!prev && !next) return "";
+
+  const prevLabel = isZh ? "上一章" : "Previous";
+  const nextLabel = isZh ? "下一章" : "Next";
+  const navLabel = isZh ? "章节导航" : "Chapter navigation";
+
+  const prevHtml = prev
+    ? `<a class="markc-pager-link is-prev" href="${escapeHtml(prev.docId)}.html" rel="prev">
+        <span class="markc-pager-label"><span class="markc-pager-arrow" aria-hidden="true">←</span> ${prevLabel}</span>
+        <span class="markc-pager-title">${escapeHtml(prev.title)}</span>
+      </a>`
+    : `<span class="markc-pager-spacer" aria-hidden="true"></span>`;
+
+  const nextHtml = next
+    ? `<a class="markc-pager-link is-next" href="${escapeHtml(next.docId)}.html" rel="next">
+        <span class="markc-pager-label">${nextLabel} <span class="markc-pager-arrow" aria-hidden="true">→</span></span>
+        <span class="markc-pager-title">${escapeHtml(next.title)}</span>
+      </a>`
+    : `<span class="markc-pager-spacer" aria-hidden="true"></span>`;
+
+  return `<nav class="markc-pager" aria-label="${navLabel}">
+      ${prevHtml}
+      ${nextHtml}
+    </nav>`;
+}
+
 function buildPageHtml(
   page: WebPageIR,
   allPages: WebPageIR[],
@@ -243,6 +281,7 @@ function buildPageHtml(
   const navActions = renderNavActions(site);
 
   const tocHtml = renderTocWidget(page);
+  const pagerHtml = renderPagePager(page, allPages, isZh);
   const hasToc = Boolean(tocHtml);
   const shellClass = hasToc ? "markc-shell" : "markc-shell is-single";
 
@@ -288,6 +327,7 @@ function buildPageHtml(
     ${tocHtml}
     <article class="markc-article">
       ${page.html}
+      ${pagerHtml}
     </article>
     ${hasToc ? '<div class="markc-rail-spacer" aria-hidden="true"></div>' : ""}
   </main>

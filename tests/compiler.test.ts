@@ -211,6 +211,18 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   assert.ok(await fs.stat(path.join(outDir, "web/shell.js")));
   assert.ok(await fs.stat(path.join(outDir, "web/bus.js")));
 
+  // Multi-doc pager: first has next only, middle has prev & next, last has prev only
+  const modelHtml = await fs.readFile(path.join(outDir, "web/model.html"), "utf8");
+  const gemmHtml = await fs.readFile(path.join(outDir, "web/gemm.html"), "utf8");
+  const faHtml = await fs.readFile(path.join(outDir, "web/flash-attn.html"), "utf8");
+  assert.match(modelHtml, /class="markc-pager"/);
+  assert.doesNotMatch(modelHtml, /rel="prev"/);
+  assert.match(modelHtml, /href="gemm\.html" rel="next"/);
+  assert.match(gemmHtml, /href="model\.html" rel="prev"/);
+  assert.match(gemmHtml, /href="flash-attn\.html" rel="next"/);
+  assert.match(faHtml, /href="gemm\.html" rel="prev"/);
+  assert.doesNotMatch(faHtml, /rel="next"/);
+
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
@@ -440,6 +452,8 @@ test("supports ::widget with compile-time validation, site config, index='first'
   assert.match(indexHtml, /class="markc-brand" href="index\.html">My Brand<\/a>/);
   assert.match(indexHtml, /<script type="module" src="assets\/demo-widget\.js"><\/script>/);
   assert.match(indexHtml, /href="markdown\.zip"/);
+  // Single-doc sites omit the prev/next pager
+  assert.doesNotMatch(indexHtml, /class="markc-pager"/);
 
   // Web gets widget JS & favicon; Raw excludes Web-only assets while keeping fallback SVG
   assert.ok(await fs.stat(path.join(outDir, "web/assets/demo-widget.js")));
