@@ -297,6 +297,7 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
       citedBibKeys: [],
       widgets: {},
       rawAssets: {},
+      webOnlyAssets: new Set<string>(),
     };
 
     validateKnownDirectives(docCtx, ast, directiveRegistry);
@@ -337,9 +338,31 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
     symbols: symbols.all(),
   };
 
+  const webOnlyAssets = new Set<string>();
+  if (config.site?.favicon) {
+    const absFavicon = path.resolve(config.rootDir, config.site.favicon);
+    try {
+      await fs.access(absFavicon);
+      webOnlyAssets.add(absFavicon);
+    } catch {
+      reportError({
+        docId: "compiler",
+        plugin: "compiler",
+        message: `Configured site.favicon not found: "${config.site.favicon}"`,
+      });
+    }
+  }
+
   // Stop before codegen if Pass 1 or Pass 2 reported any compile errors
   if (errors.length > 0) {
-    return { pages: [], rawMarkdown: {}, rawAssets: {}, xref, errors };
+    return {
+      pages: [],
+      rawMarkdown: {},
+      rawAssets: {},
+      webOnlyAssets: [],
+      xref,
+      errors,
+    };
   }
 
   // Phase 3: Dual Backends (clone AST so Web & Raw transforms stay isolated)
@@ -348,6 +371,10 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
   const rawAssets: Record<string, string> = {};
 
   for (const { ctx, ast } of loadedDocs) {
+    for (const p of ctx.webOnlyAssets) {
+      webOnlyAssets.add(p);
+    }
+
     // Backend A: Web IR
     const webAst = structuredClone(ast);
     for (const plugin of config.plugins) {
@@ -378,7 +405,14 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
     Object.assign(rawAssets, ctx.rawAssets);
   }
 
-  return { pages, rawMarkdown, rawAssets, xref, errors };
+  return {
+    pages,
+    rawMarkdown,
+    rawAssets,
+    webOnlyAssets: [...webOnlyAssets],
+    xref,
+    errors,
+  };
 }
 
 /**
@@ -388,6 +422,7 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
 export async function copyStaticAssets(
   config: MarkcConfig | undefined,
   targetDir: string,
+  options?: { exclude?: (absPath: string) => boolean },
 ): Promise<void> {
   if (!config?.assets) return;
   const entries = Array.isArray(config.assets) ? config.assets : [config.assets];
@@ -409,7 +444,12 @@ export async function copyStaticAssets(
         : path.basename(absSrc);
     const dest = path.join(targetDir, targetSub);
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.cp(absSrc, dest, { recursive: true });
+    await fs.cp(absSrc, dest, {
+      recursive: true,
+      filter: options?.exclude
+        ? (src) => !options.exclude!(path.resolve(src))
+        : undefined,
+    });
   }
 }
 
@@ -422,9 +462,13 @@ export async function writeLayer1Outputs(
   const irDir = path.join(outDir, "ir");
   const rawDir = path.join(outDir, "raw");
   await fs.mkdir(irDir, { recursive: true });
+  await fs.rm(rawDir, { recursive: true, force: true });
   await fs.mkdir(rawDir, { recursive: true });
 
-  await copyStaticAssets(config, rawDir);
+  const webOnly = new Set(result.webOnlyAssets);
+  await copyStaticAssets(config, rawDir, {
+    exclude: webOnly.size > 0 ? (abs) => webOnly.has(abs) : undefined,
+  });
 
   await fs.writeFile(
     path.join(irDir, "xref.json"),

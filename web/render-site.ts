@@ -6,11 +6,30 @@ import { copyStaticAssets } from "../core/compiler.js";
 import { escapeHtml, renderInlineMathHtml } from "../core/parser.js";
 import type { CompileResult, MarkcConfig, WebPageIR } from "../core/types.js";
 import type { TocItem } from "../plugins/toc.js";
+import { zipDirectory } from "./zip.js";
 
-const THEME_TOGGLE_BTN = `<button class="markc-icon-btn" id="markc-theme-toggle" type="button" aria-label="Toggle color theme" title="切换深浅色主题">
+function renderThemeToggleBtn(isZh: boolean): string {
+  const title = isZh ? "切换深浅色主题" : "Toggle color theme";
+  return `<button class="markc-icon-btn" id="markc-theme-toggle" type="button" aria-label="Toggle color theme" title="${title}">
   <svg class="markc-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
   <svg class="markc-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
 </button>`;
+}
+
+function renderRawDownloadBtn(isZh: boolean): string {
+  const title = isZh ? "下载全套 Markdown (.zip)" : "Download all Markdown (.zip)";
+  return `<a class="markc-icon-btn" href="markdown.zip" download aria-label="Download all Markdown (.zip)" title="${title}">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+</a>`;
+}
+
+function renderNavActions(site: ResolvedSiteOptions): string {
+  const isZh = site.lang.toLowerCase().startsWith("zh");
+  return `<div class="markc-nav-actions">
+        ${site.hasRawZip ? renderRawDownloadBtn(isZh) : ""}
+        ${renderThemeToggleBtn(isZh)}
+      </div>`;
+}
 
 const TOC_TOGGLE_BTN = `<button class="markc-icon-btn markc-toc-btn" id="markc-toc-toggle" type="button" aria-label="Toggle table of contents" title="目录">
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M13 8h5M13 12h5M13 16h3"/></svg>
@@ -22,6 +41,50 @@ const TOC_CLOSE_BTN = `<button class="markc-icon-btn markc-toc-close" id="markc-
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MARKC_ROOT = path.resolve(__dirname, "..");
+
+interface ResolvedSiteOptions {
+  title: string;
+  brand: string;
+  lang: string;
+  faviconTag: string;
+  indexMode: "list" | "first";
+  hasRawZip: boolean;
+}
+
+function faviconMime(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case ".svg":
+      return "image/svg+xml";
+    case ".png":
+      return "image/png";
+    case ".webp":
+      return "image/webp";
+    case ".ico":
+      return "image/x-icon";
+    default:
+      return "image/png";
+  }
+}
+
+function resolveSiteOptions(
+  config: MarkcConfig | undefined,
+  pageCount: number,
+  hasRawZip: boolean,
+): ResolvedSiteOptions {
+  const fallbackTitle = config?.rootDir ? path.basename(config.rootDir) : "Docs";
+  const title = config?.site?.title?.trim() || fallbackTitle;
+  const brand = config?.site?.brand?.trim() || title;
+  const lang = config?.site?.lang?.trim() || "zh-CN";
+  const indexMode =
+    config?.site?.index ?? (pageCount <= 1 ? "first" : "list");
+
+  const favicon = config?.site?.favicon?.trim().replace(/^\.\//, "");
+  const faviconTag = favicon
+    ? `\n  <link rel="icon" type="${faviconMime(favicon)}" href="${escapeHtml(favicon)}" />`
+    : "";
+
+  return { title, brand, lang, faviconTag, indexMode, hasRawZip };
+}
 
 /**
  * Layer 3: Editorial Static Site Shell.
@@ -64,24 +127,50 @@ export async function renderStaticSite(
     // Non-fatal if katex assets aren't present
   }
 
+  let hasRawZip = false;
+  const rawDir = path.join(outDir, "raw");
+  try {
+    const stat = await fs.stat(rawDir);
+    if (stat.isDirectory()) {
+      const count = await zipDirectory(
+        rawDir,
+        path.join(webDir, "markdown.zip"),
+        "markdown",
+      );
+      hasRawZip = count > 0;
+    }
+  } catch {
+    // Non-fatal if raw directory wasn't emitted
+  }
+
+  const site = resolveSiteOptions(config, result.pages.length, hasRawZip);
+
   for (const page of result.pages) {
-    const html = buildPageHtml(page, result.pages);
+    const html = buildPageHtml(page, result.pages, site);
     await fs.writeFile(path.join(webDir, `${page.docId}.html`), html, "utf8");
   }
+
+  if (site.indexMode === "first" && result.pages.length > 0) {
+    const firstHtml = buildPageHtml(result.pages[0]!, result.pages, site);
+    await fs.writeFile(path.join(webDir, "index.html"), firstHtml, "utf8");
+    return;
+  }
+
+  const navActions = renderNavActions(site);
 
   const indexItems = result.pages
     .map(
       (p) =>
-        `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong><span class="markc-index-id">${escapeHtml(p.docId)}</span></a></li>`,
+        `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong></a></li>`,
     )
     .join("\n");
 
   const indexHtml = `<!doctype html>
-<html lang="zh-CN">
+<html lang="${escapeHtml(site.lang)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>markc · 从零开始的 AI Infra</title>
+  <title>${escapeHtml(site.title)}</title>${site.faviconTag}
   <link rel="stylesheet" href="katex.min.css" />
   <link rel="stylesheet" href="theme.css" />
 </head>
@@ -89,15 +178,14 @@ export async function renderStaticSite(
   <nav class="markc-nav">
     <div class="markc-nav-inner">
       <div class="markc-nav-links">
-        <a class="markc-brand" href="index.html">markc</a>
+        <a class="markc-brand" href="index.html">${escapeHtml(site.brand)}</a>
       </div>
-      ${THEME_TOGGLE_BTN}
+      ${navActions}
     </div>
   </nav>
   <main class="markc-shell is-single">
     <article class="markc-article">
-      <h1>从零开始的 AI Infra</h1>
-      <p>以下页面由同一份 Markdown 源文件经 <code>markc</code> 双端编译生成（交互 Web 位于 <code>dist/web/</code>，纯净 Raw Markdown 位于 <code>dist/raw/</code>）：</p>
+      <h1>${escapeHtml(site.title)}</h1>
       <ul class="markc-index-list">${indexItems}</ul>
     </article>
   </main>
@@ -136,13 +224,19 @@ function renderTocWidget(page: WebPageIR): string {
   </aside>`;
 }
 
-function buildPageHtml(page: WebPageIR, allPages: WebPageIR[]): string {
+function buildPageHtml(
+  page: WebPageIR,
+  allPages: WebPageIR[],
+  site: ResolvedSiteOptions,
+): string {
   const navLinks = allPages
     .map((p) => {
       const cls = p.docId === page.docId ? ' class="is-active"' : "";
       return `<a href="${escapeHtml(p.docId)}.html"${cls}>${escapeHtml(p.docId)}</a>`;
     })
     .join("\n");
+
+  const navActions = renderNavActions(site);
 
   const tocHtml = renderTocWidget(page);
   const hasToc = Boolean(tocHtml);
@@ -155,12 +249,21 @@ function buildPageHtml(page: WebPageIR, allPages: WebPageIR[]): string {
     widgets: page.widgets,
   }).replaceAll("<", "\\u003c");
 
+  const widgetScripts = Array.isArray(page.widgets["widgetScripts"])
+    ? (page.widgets["widgetScripts"] as string[])
+        .map((src) => `\n  <script type="module" src="${escapeHtml(src)}"></script>`)
+        .join("")
+    : "";
+
+  const pageTitle =
+    page.title === site.title ? page.title : `${page.title} · ${site.title}`;
+
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${escapeHtml(site.lang)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(page.title)}</title>
+  <title>${escapeHtml(pageTitle)}</title>${site.faviconTag}
   <link rel="stylesheet" href="katex.min.css" />
   <link rel="stylesheet" href="theme.css" />
 </head>
@@ -169,10 +272,10 @@ function buildPageHtml(page: WebPageIR, allPages: WebPageIR[]): string {
     <div class="markc-nav-inner">
       <div class="markc-nav-links">
         ${hasToc ? TOC_TOGGLE_BTN : ""}
-        <a class="markc-brand" href="index.html">markc</a>
+        <a class="markc-brand" href="index.html">${escapeHtml(site.brand)}</a>
         ${navLinks}
       </div>
-      ${THEME_TOGGLE_BTN}
+      ${navActions}
     </div>
     <div class="markc-progress" id="markc-progress"></div>
   </nav>
@@ -186,7 +289,7 @@ function buildPageHtml(page: WebPageIR, allPages: WebPageIR[]): string {
   </main>
   <script id="markc-page-data" type="application/json">${embeddedPayload}</script>
   <script src="bus.js"></script>
-  <script src="shell.js"></script>
+  <script src="shell.js"></script>${widgetScripts}
 </body>
 </html>
 `;

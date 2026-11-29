@@ -9,6 +9,7 @@ import { fencedCodePlugin } from "./fenced-code.js";
 import { headingsPlugin } from "./headings.js";
 import { refPlugin } from "./ref.js";
 import { tocPlugin } from "./toc.js";
+import { widgetPlugin } from "./widget.js";
 
 /** Default plugin bundle registered in recommended order. */
 export function defaultPlugins(): DocPlugin[] {
@@ -19,6 +20,7 @@ export function defaultPlugins(): DocPlugin[] {
     bibPlugin(),
     codeRefPlugin(),
     diagramPlugin(),
+    widgetPlugin(),
     algorithmPlugin(),
     chartPlugin(),
     fencedCodePlugin(),
@@ -37,4 +39,5 @@ export {
   headingsPlugin,
   refPlugin,
   tocPlugin,
+  widgetPlugin,
 };

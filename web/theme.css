@@ -154,6 +154,13 @@ body {
   overflow-x: auto;
 }
 
+.markc-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .markc-brand {
   font-family: var(--font-mono);
   font-weight: 700;
@@ -946,6 +953,63 @@ rect.markc-plot-mark:hover {
   stroke: var(--accent) !important;
   stroke-opacity: 0.9 !important;
   filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08));
+}
+
+/* ─── Interactive Widgets (`::widget[...]`) ─── */
+.markc-interactive-widget .markc-widget-mount {
+  width: 100%;
+}
+
+.markc-interactive-widget svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.markc-widget-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.markc-widget-status {
+  margin-right: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.markc-widget-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.markc-widget-btn:hover {
+  color: var(--fg);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.markc-widget-btn.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* ─── Unified HoverCard ─── */

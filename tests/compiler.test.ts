@@ -374,3 +374,103 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
 
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
+
+test("supports ::widget with compile-time validation, site config, index='first', and clean markdown.zip", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-widget-"));
+  await fs.mkdir(path.join(tmpDir, "assets"), { recursive: true });
+
+  await fs.writeFile(path.join(tmpDir, "assets", "demo-widget.js"), "console.log('ok');\n", "utf8");
+  await fs.writeFile(path.join(tmpDir, "assets", "demo-fallback.svg"), "<svg></svg>", "utf8");
+  await fs.writeFile(path.join(tmpDir, "assets", "favicon.svg"), "<svg></svg>", "utf8");
+
+  await fs.writeFile(
+    path.join(tmpDir, "intro.md"),
+    [
+      "---",
+      "id: intro",
+      "title: Intro",
+      "order: 0",
+      "---",
+      "# Intro",
+      ":::algorithm{id=\"alg-1\" title=\"Alg\"}",
+      "```text",
+      "Step 1",
+      "```",
+      ":::",
+      "::widget[assets/demo-widget.js]{target=\"alg-1\" fallback=\"assets/demo-fallback.svg\"}",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const cfg = {
+    rootDir: tmpDir,
+    site: {
+      title: "My Book",
+      brand: "My Brand",
+      favicon: "assets/favicon.svg",
+      index: "first" as const,
+      lang: "en",
+    },
+    docs: ["intro.md"],
+    assets: "assets",
+    plugins: defaultPlugins(),
+  };
+
+  const result = await compileProject(cfg);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+
+  const page = result.pages[0]!;
+  assert.match(page.html, /data-markc-widget="assets\/demo-widget\.js"/);
+  assert.match(page.html, /data-target="intro#alg-1"/);
+  assert.doesNotMatch(page.html, /<figcaption>/);
+  assert.deepEqual(page.widgets["widgetScripts"], ["assets/demo-widget.js"]);
+  assert.match(result.rawMarkdown["intro"], /!\[demo-fallback\]\(assets\/demo-fallback\.svg\)/);
+
+  const outDir = path.join(tmpDir, "dist");
+  await writeLayer1Outputs(outDir, result, cfg);
+  await renderStaticSite(outDir, result, cfg);
+
+  const indexHtml = await fs.readFile(path.join(outDir, "web/index.html"), "utf8");
+  assert.match(indexHtml, /<html lang="en">/);
+  assert.match(indexHtml, /<title>Intro · My Book<\/title>/);
+  assert.match(indexHtml, /<link rel="icon" type="image\/svg\+xml" href="assets\/favicon\.svg" \/>/);
+  assert.match(indexHtml, /class="markc-brand" href="index\.html">My Brand<\/a>/);
+  assert.match(indexHtml, /<script type="module" src="assets\/demo-widget\.js"><\/script>/);
+  assert.match(indexHtml, /href="markdown\.zip"/);
+
+  // Web gets widget JS & favicon; Raw excludes Web-only assets while keeping fallback SVG
+  assert.ok(await fs.stat(path.join(outDir, "web/assets/demo-widget.js")));
+  assert.ok(await fs.stat(path.join(outDir, "web/assets/favicon.svg")));
+  assert.ok(await fs.stat(path.join(outDir, "raw/assets/demo-fallback.svg")));
+  await assert.rejects(fs.stat(path.join(outDir, "raw/assets/demo-widget.js")));
+  await assert.rejects(fs.stat(path.join(outDir, "raw/assets/favicon.svg")));
+
+  // Valid PKZIP header for markdown.zip
+  const zipBuf = await fs.readFile(path.join(outDir, "web/markdown.zip"));
+  assert.equal(zipBuf.readUInt32LE(0), 0x04034b50);
+
+  // Compile-time validation catches missing script, missing fallback, dangling target, missing favicon
+  await fs.writeFile(
+    path.join(tmpDir, "broken.md"),
+    [
+      "---",
+      "id: broken",
+      "---",
+      "::widget[assets/nope.js]",
+      "::widget[assets/demo-widget.js]{target=\"missing-sym\" fallback=\"assets/nope.svg\"}",
+    ].join("\n"),
+    "utf8",
+  );
+  const badRes = await compileProject({
+    rootDir: tmpDir,
+    site: { favicon: "assets/missing-icon.svg" },
+    docs: ["broken.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.ok(badRes.errors.some((e) => e.plugin === "widget" && e.message.includes("nope.js")));
+  assert.ok(badRes.errors.some((e) => e.plugin === "widget" && e.message.includes("nope.svg")));
+  assert.ok(badRes.errors.some((e) => e.plugin === "widget" && e.message.includes("missing-sym")));
+  assert.ok(badRes.errors.some((e) => e.plugin === "compiler" && e.message.includes("missing-icon.svg")));
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});

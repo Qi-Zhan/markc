@@ -49,9 +49,24 @@ export interface CompileError {
   line?: number;
 }
 
+export interface SiteConfig {
+  /** Site title used for `<title>` and generated index heading. */
+  title?: string;
+  /** Top-left navbar brand label (defaults to `title`, then root directory name). */
+  brand?: string;
+  /** Favicon path relative to `rootDir` (e.g. `"assets/favicon.svg"`). */
+  favicon?: string;
+  /** Root `index.html` behavior: `"list"` (chapter list) or `"first"` (render first doc directly). */
+  index?: "list" | "first";
+  /** HTML `<html lang="...">` attribute (defaults to `"zh-CN"`). */
+  lang?: string;
+}
+
 export interface MarkcConfig {
   /** Base directory for resolving relative paths in this config. */
   rootDir: string;
+  /** Optional site presentation settings (brand, title, favicon, index mode). */
+  site?: SiteConfig;
   /**
    * Markdown inputs (relative to rootDir or absolute).
    * Accepts individual `.md` files, directories (recursively scanned for `.md`),
@@ -103,6 +118,8 @@ export interface DocContext extends ProjectContext {
   widgets: Record<string, unknown>;
   /** Static files (e.g. `assets/roofline.svg`) emitted alongside Raw Markdown exports. */
   rawAssets: Record<string, string>;
+  /** Absolute paths of Web-only assets (e.g. widget scripts) excluded from Raw Markdown exports. */
+  webOnlyAssets: Set<string>;
 }
 
 export interface SymbolRegistry {
@@ -156,6 +173,8 @@ export interface CompileResult {
   pages: WebPageIR[];
   rawMarkdown: Record<string, string>;
   rawAssets: Record<string, string>;
+  /** Absolute paths of Web-only assets excluded when exporting Raw Markdown. */
+  webOnlyAssets: string[];
   xref: XrefManifest;
   errors: CompileError[];
 }
