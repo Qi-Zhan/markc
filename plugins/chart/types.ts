@@ -15,6 +15,7 @@ export interface ChartRow {
   xVal: number | string;
   yVal: number;
   series?: string;
+  facet?: string;
   label?: string;
   annotate?: string;
   note?: string;
@@ -25,10 +26,12 @@ export interface ChartRow {
 export interface ParsedChartSpec {
   id: string;
   mark: ChartMarkKind;
-  title: string;
+  title?: string;
   xCol: string;
   yCol: string;
   seriesCol?: string;
+  facetCol?: string;
+  facetLabel?: string;
   labelCol?: string;
   annotateCol: string;
   targetCol: string;

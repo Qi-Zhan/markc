@@ -491,3 +491,47 @@ test("supports ::widget with compile-time validation, site config, index='first'
 
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
+
+test("supports faceted bar-stack charts with top-of-bar annotations and optional figcaption", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-facet-bar-"));
+  await fs.writeFile(
+    path.join(tmpDir, "bench.csv"),
+    [
+      "seq,backend,phase,ms,annotate",
+      "2K,Eager,Fwd,3.8,",
+      "2K,Eager,Bwd,5.4,9.2 ms",
+      "2K,Triton,Fwd,0.3,",
+      "2K,Triton,Bwd,1.5,1.8 ms",
+      "8K,Eager,Fwd,63.9,",
+      "8K,Eager,Bwd,82.9,146.8 ms",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "doc.md"),
+    [
+      "---",
+      "id: bench",
+      "---",
+      "# Bench",
+      ':::chart{id="stacked" mark="bar-stack" src="bench.csv" facet="seq" x="backend" y="ms" series="phase" yLabel="ms"}',
+      ":::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const res = await compileProject({
+    rootDir: tmpDir,
+    docs: ["doc.md"],
+    plugins: defaultPlugins(),
+  });
+  assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
+  const html = res.pages[0].html;
+  assert.match(html, /data-widget-type="bar-stack"/);
+  assert.match(html, /146\.8 ms/);
+  assert.match(html, /9\.2 ms/);
+  assert.doesNotMatch(html, /<figcaption>/);
+  assert.ok(res.rawAssets["assets/stacked.svg"]);
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});

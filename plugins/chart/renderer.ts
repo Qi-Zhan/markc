@@ -32,6 +32,7 @@ const sharedDom = new JSDOM("<!doctype html><html><body></body></html>");
  */
 function buildMetricHtml(spec: ParsedChartSpec, row: ChartRow): string {
   const titleParts: string[] = [];
+  if (row.facet) titleParts.push(row.facet);
   if (row.series) titleParts.push(row.series);
   if (row.label && row.label !== String(row.xVal)) {
     titleParts.push(
@@ -45,6 +46,7 @@ function buildMetricHtml(spec: ParsedChartSpec, row: ChartRow): string {
     spec.xCol,
     spec.yCol,
     spec.seriesCol,
+    spec.facetCol,
     spec.labelCol,
     spec.annotateCol,
     spec.targetCol,
@@ -110,9 +112,19 @@ export function renderPlotHtml(
   }
   marks.push(...bodyMarks);
 
+  const hasFacet = Boolean(spec.facetCol);
+  const isGroupedBar = spec.mark === "bar" && hasSeries && !hasFacet;
   const uniqueXDomain = spec.isCategoricalX
     ? Array.from(new Set(spec.rows.map((r) => String(r.xVal))))
     : undefined;
+  const uniqueSeriesDomain = hasSeries
+    ? Array.from(new Set(spec.rows.map((r) => r.series).filter((s): s is string => Boolean(s))))
+    : undefined;
+  const uniqueFacetDomain = hasFacet
+    ? Array.from(new Set(spec.rows.map((r) => r.facet).filter((f): f is string => Boolean(f))))
+    : isGroupedBar
+      ? uniqueXDomain
+      : undefined;
 
   const xConfig: Record<string, unknown> = {
     label: spec.xLabel ?? null,
@@ -125,9 +137,20 @@ export function renderPlotHtml(
     xConfig.type = "point";
     xConfig.padding = 0.25;
   }
-  if (spec.isCategoricalX && uniqueXDomain) {
+  if (isGroupedBar && uniqueSeriesDomain) {
+    xConfig.domain = uniqueSeriesDomain;
+  } else if (spec.isCategoricalX && uniqueXDomain) {
     xConfig.domain = uniqueXDomain;
   }
+
+  const fxConfig =
+    uniqueFacetDomain && uniqueFacetDomain.length > 0
+      ? {
+          domain: uniqueFacetDomain,
+          label: spec.facetLabel ?? null,
+          padding: 0.14,
+        }
+      : undefined;
 
   const yConfig: Record<string, unknown> = {
     label: spec.yLabel,
@@ -144,7 +167,7 @@ export function renderPlotHtml(
     document: sharedDom.window.document,
     width: 720,
     height: height ?? 290,
-    marginTop: 28,
+    marginTop: fxConfig ? 36 : 28,
     marginRight: 44,
     marginBottom: xConfig.label ? 42 : 34,
     marginLeft: 52,
@@ -157,9 +180,16 @@ export function renderPlotHtml(
       fontSize: "11px",
     },
     x: xConfig,
+    ...(fxConfig ? { fx: fxConfig } : {}),
     y: yConfig,
     ...(hasSeries
-      ? { color: { legend: true, range: palette.seriesColors } }
+      ? {
+          color: {
+            legend: true,
+            ...(uniqueSeriesDomain ? { domain: uniqueSeriesDomain } : {}),
+            range: palette.seriesColors,
+          },
+        }
       : {}),
     marks,
   });

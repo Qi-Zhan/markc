@@ -875,7 +875,38 @@ body[data-toc-collapsed="true"] .markc-toc {
   --plot-background: var(--surface-elevated);
 }
 
-.markc-plot-wrap svg {
+.markc-plot-wrap figure {
+  margin: 0;
+}
+
+.markc-plot-wrap [class*="swatches"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.markc-plot-wrap [class*="swatch"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.markc-plot-wrap [class*="swatch"] svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 11px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.markc-plot-wrap > svg,
+.markc-plot-wrap > figure > svg {
   width: 100%;
   height: auto;
   display: block;

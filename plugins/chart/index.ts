@@ -145,6 +145,7 @@ export function chartPlugin(): DocPlugin {
         const xCol: string = attrs.x ?? (rawMark === "roofline" ? "ai" : "step");
         const yCol: string = attrs.y ?? "tflops";
         const seriesCol: string | undefined = attrs.series;
+        const facetCol: string | undefined = attrs.facet;
         const labelCol: string | undefined = attrs.label ?? "label";
         const annotateCol: string = attrs.annotate ?? "annotate";
         const targetCol: string = attrs.target ?? "target";
@@ -186,6 +187,7 @@ export function chartPlugin(): DocPlugin {
             xVal,
             yVal,
             series: seriesCol ? r[seriesCol] || undefined : undefined,
+            facet: facetCol ? r[facetCol] || undefined : undefined,
             label: labelCol ? r[labelCol] || undefined : undefined,
             annotate: r[annotateCol] || undefined,
             note: r[noteCol] || undefined,
@@ -207,10 +209,12 @@ export function chartPlugin(): DocPlugin {
         const spec: ParsedChartSpec = {
           id,
           mark: rawMark,
-          title: attrs.title ?? id,
+          title: attrs.title,
           xCol,
           yCol,
           seriesCol,
+          facetCol,
+          facetLabel: attrs.facetLabel,
           labelCol,
           annotateCol,
           targetCol,
@@ -257,7 +261,7 @@ export function chartPlugin(): DocPlugin {
         ctx.widgets[spec.id] = {
           id: spec.id,
           mark: spec.mark,
-          title: spec.title,
+          title: spec.title ?? spec.id,
           pointCount: spec.rows.length,
         };
       });
@@ -270,14 +274,17 @@ export function chartPlugin(): DocPlugin {
         if (!spec) return;
 
         const plotHtml = renderPlotHtml(spec, false);
+        const lines = [
+          `<figure class="markc-widget" id="${escapeHtml(spec.id)}" data-widget-type="${escapeHtml(spec.mark)}" data-widget-id="${escapeHtml(spec.id)}">`,
+          `  <div class="markc-plot-wrap">${plotHtml}</div>`,
+        ];
+        if (spec.title) {
+          lines.push(`  <figcaption>${escapeHtml(spec.title)}</figcaption>`);
+        }
+        lines.push(`</figure>`);
         parent.children[index] = {
           type: "html",
-          value: [
-            `<figure class="markc-widget" id="${escapeHtml(spec.id)}" data-widget-type="${escapeHtml(spec.mark)}" data-widget-id="${escapeHtml(spec.id)}">`,
-            `  <div class="markc-plot-wrap">${plotHtml}</div>`,
-            `  <figcaption>${escapeHtml(spec.title)}</figcaption>`,
-            `</figure>`,
-          ].join("\n"),
+          value: lines.join("\n"),
         };
       });
     },
@@ -300,7 +307,7 @@ export function chartPlugin(): DocPlugin {
             {
               type: "image",
               url: imageUrl,
-              alt: spec.title,
+              alt: spec.title ?? spec.id,
             },
           ],
         };

@@ -164,21 +164,70 @@ const lineBuilder: ChartMarkBuilder = (spec, ctx) => {
 
 const barBuilder: ChartMarkBuilder = (spec, ctx) => {
   const { palette, hasSeries, idxTitle } = ctx;
-  const isGrouped = spec.mark === "bar" && hasSeries;
+  const hasFacet = Boolean(spec.facetCol);
+  const isStacked = spec.mark === "bar-stack";
+  const isGrouped = !isStacked && hasSeries && !hasFacet;
+  const xField = isGrouped ? "series" : "xVal";
+  const fxField = hasFacet ? "facet" : isGrouped ? "xVal" : undefined;
+
+  const marks: any[] = [
+    Plot.barY(spec.rows, {
+      x: xField,
+      ...(fxField ? { fx: fxField } : {}),
+      y: "yVal",
+      fill: hasSeries ? "series" : palette.accent,
+      rx: isStacked ? 1.5 : 3,
+      insetLeft: isStacked ? 2 : 0,
+      insetRight: isStacked ? 2 : 0,
+      title: idxTitle,
+    }),
+    Plot.ruleY([0], { stroke: palette.grid }),
+  ];
+
+  // Top-of-bar annotations (summing stacked segments per (facet, x) cell when stacked)
+  const annotatedRows = spec.rows.filter((r) => Boolean(r.annotate));
+  if (annotatedRows.length > 0) {
+    if (isStacked) {
+      const totals = new Map<string, { xVal: string | number; facet?: string; yTotal: number; text: string }>();
+      for (const r of spec.rows) {
+        const key = `${r.facet ?? ""}::${String(r.xVal)}`;
+        const entry = totals.get(key) ?? { xVal: r.xVal, facet: r.facet, yTotal: 0, text: "" };
+        entry.yTotal += r.yVal;
+        if (r.annotate) entry.text = r.annotate;
+        totals.set(key, entry);
+      }
+      const labels = Array.from(totals.values()).filter((d) => Boolean(d.text));
+      marks.push(
+        Plot.text(labels, {
+          x: "xVal",
+          ...(hasFacet ? { fx: "facet" } : {}),
+          y: "yTotal",
+          text: "text",
+          dy: -7,
+          fill: palette.fg,
+          fontSize: 10.5,
+          fontWeight: 550,
+        }),
+      );
+    } else {
+      marks.push(
+        Plot.text(annotatedRows, {
+          x: xField,
+          ...(fxField ? { fx: fxField } : {}),
+          y: "yVal",
+          text: (d: ChartRow) => d.annotate ?? "",
+          dy: -7,
+          fill: palette.fg,
+          fontSize: 10.5,
+          fontWeight: 550,
+        }),
+      );
+    }
+  }
 
   return {
-    marks: [
-      Plot.barY(spec.rows, {
-        x: isGrouped ? "series" : "xVal",
-        ...(isGrouped ? { fx: "xVal" } : {}),
-        y: "yVal",
-        fill: hasSeries ? "series" : palette.accent,
-        rx: 3,
-        title: idxTitle,
-      }),
-      Plot.ruleY([0], { stroke: palette.grid }),
-    ],
-    xDefaults: { type: "band", padding: 0.25 },
+    marks,
+    xDefaults: { type: "band", padding: hasFacet ? 0.22 : 0.25 },
     yDefaults: { zero: true },
   };
 };
