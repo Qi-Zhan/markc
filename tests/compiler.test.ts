@@ -175,8 +175,8 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   assert.match(faPage.html, /data-markc-ref="gemm#step29"/);
 
   // Auto-generated static SVG asset emitted for Raw Markdown when fallback is omitted
-  assert.ok(result.rawAssets["assets/a800-roofline.svg"]);
-  assert.match(result.rawAssets["assets/a800-roofline.svg"], /^<svg[\s\S]*<\/svg>$/);
+  assert.ok(result.rawAssets["assets/charts/flash-attn/a800-roofline.svg"]);
+  assert.match(result.rawAssets["assets/charts/flash-attn/a800-roofline.svg"], /^<svg[\s\S]*<\/svg>$/);
 
   // Structured TOC plugin avoids KaTeX duplicate text bug
   const toc = faPage.widgets["toc"] as { items: Array<{ text: string }> };
@@ -369,8 +369,8 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
   assert.ok(secondPage.symbols["first#sec-one"]);
   assert.ok(secondPage.symbols["third#sec-three"]);
   // Without baseUrl, cross-doc :ref downgrades to a standard relative .md link
-  assert.match(dirRes.rawMarkdown["second"], /\[First\]\(first\.md#first\)/);
-  assert.match(dirRes.rawMarkdown["second"], /\[Third\]\(third\.md#third\)/);
+  assert.match(dirRes.rawMarkdown["second"], /\[First\]\(first\.md#sec-one\)/);
+  assert.match(dirRes.rawMarkdown["second"], /\[Third\]\(third\.md#sec-three\)/);
 
   const globRes = await compileProject({
     rootDir: tmpDir,
@@ -531,7 +531,90 @@ test("supports faceted bar-stack charts with top-of-bar annotations and optional
   assert.match(html, /146\.8 ms/);
   assert.match(html, /9\.2 ms/);
   assert.doesNotMatch(html, /<figcaption>/);
-  assert.ok(res.rawAssets["assets/stacked.svg"]);
+  assert.ok(res.rawAssets["assets/charts/bench/stacked.svg"]);
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+
+test("supports :::fold container, ::code dedent, and nested @region focus with compile-time validation", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-fold-focus-"));
+  await fs.mkdir(path.join(tmpDir, "repo"), { recursive: true });
+  await fs.writeFile(
+    path.join(tmpDir, "repo", "kernel.py"),
+    [
+      "if True:",
+      "    # @region: outer",
+      "    def kernel(a, b):",
+      "        setup = a + b",
+      "        # @region: core",
+      "        out = setup * 2",
+      "        return out",
+      "        # @endregion: core",
+      "    # @endregion: outer",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "doc.md"),
+    [
+      "---",
+      "id: fold-demo",
+      "---",
+      "# Demo",
+      ":::fold[查看推导]{id=\"proof-1\"}",
+      "Hidden derivation with $x^2$.",
+      ":::",
+      "::code[@src/kernel.py#outer]{id=\"code-k\" focus=\"core\" caption=\"Kernel\"}",
+      "See :ref[proof-1] and :ref[code-k].",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const res = await compileProject({
+    rootDir: tmpDir,
+    docs: ["doc.md"],
+    repos: { src: "repo" },
+    plugins: defaultPlugins(),
+  });
+  assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
+
+  const html = res.pages[0].html;
+  assert.match(html, /<details class="markc-fold" id="proof-1"/);
+  assert.match(html, /class="markc-fold-summary"/);
+  assert.match(html, /class="markc-code has-focus"/);
+  assert.match(html, /class="markc-code-toggle"/);
+  assert.match(html, /class="markc-code-gap"/);
+  assert.match(html, /⋯ 展开 2 行/);
+  assert.match(html, /is-folded/);
+  // Markers stripped and dedented to column 0
+  const rawMd = res.rawMarkdown["fold-demo"];
+  assert.doesNotMatch(rawMd, /@region:/);
+  assert.match(rawMd, /\ndef kernel\(a, b\):/);
+  assert.match(rawMd, /<details>\n<summary>查看推导<\/summary>/);
+
+  // Compile-time validation catches missing focus sub-region
+  await fs.writeFile(
+    path.join(tmpDir, "bad.md"),
+    [
+      "---",
+      "id: bad-focus",
+      "---",
+      "::code[@src/kernel.py#outer]{focus=\"nonexistent\"}",
+    ].join("\n"),
+    "utf8",
+  );
+  const badRes = await compileProject({
+    rootDir: tmpDir,
+    docs: ["bad.md"],
+    repos: { src: "repo" },
+    plugins: defaultPlugins(),
+  });
+  assert.ok(
+    badRes.errors.some(
+      (e) => e.plugin === "code-ref" && e.message.includes("nonexistent"),
+    ),
+  );
 
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

@@ -102,6 +102,67 @@
     card.style.left = left + "px";
   }
 
+  // --- Auto-reveal enclosing `<details>` or folded `::code` lines before scrolling/highlighting ---
+  function revealElement(el) {
+    let cur = el;
+    while (cur && cur !== document.body) {
+      if (cur.tagName && cur.tagName.toLowerCase() === "details") {
+        cur.open = true;
+      }
+      cur = cur.parentElement;
+    }
+    const group = el.getAttribute && el.getAttribute("data-fold-group");
+    if (group !== null && el.classList && el.classList.contains("is-folded")) {
+      const fig = el.closest(".markc-code");
+      if (fig) setCodeFoldGroup(fig, group, true);
+    }
+  }
+
+  function syncCodeToggleButton(fig) {
+    const toggle = fig.querySelector(".markc-code-toggle");
+    if (!toggle) return;
+    const anyCollapsed = Boolean(fig.querySelector(".line.is-folded"));
+    toggle.setAttribute("aria-expanded", anyCollapsed ? "false" : "true");
+    toggle.textContent = anyCollapsed
+      ? toggle.getAttribute("data-label-expand")
+      : toggle.getAttribute("data-label-collapse");
+  }
+
+  function setCodeFoldGroup(fig, groupId, expanded) {
+    fig
+      .querySelectorAll('.line[data-fold-group="' + CSS.escape(groupId) + '"]')
+      .forEach((line) => line.classList.toggle("is-folded", !expanded));
+    fig
+      .querySelectorAll('.markc-code-gap[data-fold-group="' + CSS.escape(groupId) + '"]')
+      .forEach((gap) => {
+        gap.hidden = expanded;
+        gap.setAttribute("aria-expanded", expanded ? "true" : "false");
+      });
+    syncCodeToggleButton(fig);
+  }
+
+  document.querySelectorAll(".markc-code.has-focus").forEach((fig) => {
+    fig.querySelectorAll(".markc-code-gap").forEach((gap) => {
+      gap.addEventListener("click", () => {
+        const gid = gap.getAttribute("data-fold-group");
+        if (gid !== null) setCodeFoldGroup(fig, gid, true);
+      });
+    });
+
+    const toggle = fig.querySelector(".markc-code-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", () => {
+        const shouldExpand = Boolean(fig.querySelector(".line.is-folded"));
+        const groups = new Set();
+        fig.querySelectorAll(".markc-code-gap").forEach((g) => {
+          const gid = g.getAttribute("data-fold-group");
+          if (gid !== null) groups.add(gid);
+        });
+        groups.forEach((gid) => setCodeFoldGroup(fig, gid, shouldExpand));
+      });
+    }
+  });
+
   // --- Primitive 2: navigate(symbolId) ---
   function navigate(symbolId) {
     const entry = symbols[symbolId];
@@ -110,8 +171,11 @@
     if (entry.docId === currentDocId || entry.docId === "bib") {
       const targetId =
         entry.docId === "bib" ? "bib-" + entry.localId : entry.localId;
-      const el = document.getElementById(targetId);
+      const el =
+        document.getElementById(targetId) ||
+        document.querySelector('[data-markc-symbol="' + CSS.escape(symbolId) + '"]');
       if (el) {
+        revealElement(el);
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         flashElement(el);
         history.pushState(null, "", "#" + targetId);
@@ -137,7 +201,10 @@
     for (const id of symbolIds || []) {
       document
         .querySelectorAll('[data-markc-symbol="' + CSS.escape(id) + '"]')
-        .forEach((el) => el.classList.add("markc-highlighted"));
+        .forEach((el) => {
+          revealElement(el);
+          el.classList.add("markc-highlighted");
+        });
     }
   }
 
@@ -194,6 +261,19 @@
         });
       }
     });
+
+  // Reveal target inside collapsed `<details>` or focused `::code` on initial hash or hashchange
+  function revealCurrentHash() {
+    const raw = window.location.hash.slice(1);
+    if (!raw) return;
+    const targetId = decodeURIComponent(raw);
+    const el =
+      document.getElementById(targetId) ||
+      document.querySelector('[data-markc-symbol="' + CSS.escape(currentDocId + "#" + targetId) + '"]');
+    if (el) revealElement(el);
+  }
+  revealCurrentHash();
+  window.addEventListener("hashchange", revealCurrentHash);
 
   // Optional `?demo_hover=<id>` hook for automated visual verification
   const demoHover = new URLSearchParams(window.location.search).get("demo_hover");

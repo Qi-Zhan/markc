@@ -6,6 +6,7 @@ import { chartPlugin } from "./chart/index.js";
 import { codeRefPlugin } from "./code-ref.js";
 import { diagramPlugin } from "./diagram.js";
 import { fencedCodePlugin } from "./fenced-code.js";
+import { foldPlugin } from "./fold.js";
 import { headingsPlugin } from "./headings.js";
 import { refPlugin } from "./ref.js";
 import { tocPlugin } from "./toc.js";
@@ -17,6 +18,7 @@ export function defaultPlugins(): DocPlugin[] {
     headingsPlugin(),
     tocPlugin({ minDepth: 2, maxDepth: 3 }),
     calloutPlugin(),
+    foldPlugin(),
     bibPlugin(),
     codeRefPlugin(),
     diagramPlugin(),
@@ -36,6 +38,7 @@ export {
   codeRefPlugin,
   diagramPlugin,
   fencedCodePlugin,
+  foldPlugin,
   headingsPlugin,
   refPlugin,
   tocPlugin,

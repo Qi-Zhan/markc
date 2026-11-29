@@ -4,6 +4,7 @@ import { codeToHtml } from "shiki";
 import { visit } from "unist-util-visit";
 
 import { escapeHtml, extractText } from "../core/parser.js";
+import { rawAnchor } from "../core/raw-emitter.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
 
 interface ResolvedCodeSlice {
@@ -14,6 +15,8 @@ interface ResolvedCodeSlice {
   endLine: number;
   lineCount: number;
   localId?: string;
+  /** 1-based line numbers inside `code` that remain visible by default when `focus` is set. */
+  focusedLines?: Set<number>;
 }
 
 const EXT_TO_LANG: Record<string, string> = {
@@ -33,42 +36,112 @@ const EXT_TO_LANG: Record<string, string> = {
   ".sh": "bash",
 };
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const REGION_START_RE = /^\s*(?:\/\/|#)\s*@region:\s*(\S+)\s*$/;
+const REGION_END_RE = /^\s*(?:\/\/|#)\s*@endregion:\s*(\S+)\s*$/;
+
+/** Removes common leading whitespace across all non-empty lines. */
+function dedentLines(lines: string[]): string[] {
+  let minIndent = Infinity;
+  for (const line of lines) {
+    if (line.trim().length === 0) continue;
+    const match = line.match(/^(\s*)/);
+    const indent = match ? match[1].length : 0;
+    if (indent < minIndent) minIndent = indent;
+  }
+  if (!Number.isFinite(minIndent) || minIndent === 0) return lines;
+  return lines.map((line) =>
+    line.trim().length === 0 ? "" : line.slice(minIndent),
+  );
+}
+
+interface ExtractedSlice {
+  code: string;
+  startLine: number;
+  endLine: number;
+  lineCount: number;
+  /** Map from nested `@region` name to 1-based line numbers inside the cleaned `code`. */
+  subRegions: Map<string, Set<number>>;
+}
+
+/**
+ * Cleans nested `@region` / `@endregion` markers from a raw slice of lines,
+ * applies common-indent dedenting, and records the 1-based line indices of
+ * every nested region inside the resulting code.
+ */
+function cleanAndIndexSlice(
+  rawLines: string[],
+  firstSourceLine: number,
+  lastSourceLine: number,
+): ExtractedSlice {
+  const cleaned: string[] = [];
+  const active = new Set<string>();
+  const subRegions = new Map<string, Set<number>>();
+
+  for (const rawLine of rawLines) {
+    const startMatch = rawLine.match(REGION_START_RE);
+    if (startMatch) {
+      const name = startMatch[1];
+      active.add(name);
+      if (!subRegions.has(name)) subRegions.set(name, new Set());
+      continue;
+    }
+    const endMatch = rawLine.match(REGION_END_RE);
+    if (endMatch) {
+      active.delete(endMatch[1]);
+      continue;
+    }
+
+    cleaned.push(rawLine);
+    const lineNo = cleaned.length;
+    for (const name of active) {
+      subRegions.get(name)!.add(lineNo);
+    }
+  }
+
+  const dedented = dedentLines(cleaned);
+  return {
+    code: dedented.join("\n"),
+    startLine: firstSourceLine,
+    endLine: lastSourceLine,
+    lineCount: dedented.length,
+    subRegions,
+  };
 }
 
 /**
  * Extracts lines between `// @region: <name>` (or `# @region: <name>`)
- * and `// @endregion: <name>` (or `# @endregion: <name>`).
+ * and `// @endregion: <name>` (or `# @endregion: <name>`), stripping nested
+ * region markers and recording their line indices for `focus="..."`.
  */
 function extractRegion(
   content: string,
   regionName: string,
-): { code: string; startLine: number; endLine: number; lineCount: number } | null {
+): ExtractedSlice | null {
   const lines = content.split(/\r?\n/);
-  const escaped = escapeRegExp(regionName);
-  const startRe = new RegExp(`(?://|#)\\s*@region:\\s*${escaped}(?:$|\\s)`);
-  const endRe = new RegExp(`(?://|#)\\s*@endregion:\\s*${escaped}(?:$|\\s)`);
 
   let startIdx = -1;
   let endIdx = -1;
   for (let i = 0; i < lines.length; i++) {
-    if (startIdx === -1 && startRe.test(lines[i])) {
-      startIdx = i + 1;
-    } else if (startIdx !== -1 && endRe.test(lines[i])) {
-      endIdx = i;
-      break;
+    if (startIdx === -1) {
+      const m = lines[i].match(REGION_START_RE);
+      if (m && m[1] === regionName) startIdx = i + 1;
+    } else {
+      const m = lines[i].match(REGION_END_RE);
+      if (m && m[1] === regionName) {
+        endIdx = i;
+        break;
+      }
     }
   }
 
   if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) return null;
-  const sliced = lines.slice(startIdx, endIdx);
-  return {
-    code: sliced.join("\n"),
-    startLine: startIdx + 1,
-    endLine: endIdx,
-    lineCount: sliced.length,
-  };
+  const extracted = cleanAndIndexSlice(
+    lines.slice(startIdx, endIdx),
+    startIdx + 1,
+    endIdx,
+  );
+  if (extracted.lineCount === 0) return null;
+  return extracted;
 }
 
 /**
@@ -77,6 +150,8 @@ function extractRegion(
  * Supported syntaxes:
  *   1. Shorthand: ::code[@infra/mini_qwen3/accounting.py#count_params]{id="code-qwen3-params" caption="..."}
  *   2. Explicit : ::code{repo="infra" file="mini_qwen3/accounting.py" region="count_params" id="..."}
+ *   3. Focused  : ::code[@infra/file.py#outer]{focus="sub1,sub2"} — shows focused sub-regions by default
+ *                 with clickable fold gaps to reveal the full runnable slice in place.
  */
 export function codeRefPlugin(): DocPlugin {
   return {
@@ -154,11 +229,7 @@ export function codeRefPlugin(): DocPlugin {
           continue;
         }
 
-        let code = fileContent.trimEnd();
-        let startLine = 1;
-        let lineCount = code.split(/\r?\n/).length;
-        let endLine = lineCount;
-
+        let extracted: ExtractedSlice;
         if (region) {
           const slice = extractRegion(fileContent, region.trim());
           if (!slice) {
@@ -170,12 +241,42 @@ export function codeRefPlugin(): DocPlugin {
             });
             continue;
           }
-          code = slice.code;
-          startLine = slice.startLine;
-          endLine = slice.endLine;
-          lineCount = slice.lineCount;
+          extracted = slice;
+        } else {
+          const allLines = fileContent.trimEnd().split(/\r?\n/);
+          extracted = cleanAndIndexSlice(allLines, 1, allLines.length);
         }
 
+        const focusAttr: string | undefined = node.attributes?.focus;
+        let focusedLines: Set<number> | undefined;
+        if (focusAttr) {
+          const focusNames = focusAttr
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const merged = new Set<number>();
+          let hasInvalidFocus = false;
+          for (const fname of focusNames) {
+            const lineSet = extracted.subRegions.get(fname);
+            if (!lineSet || lineSet.size === 0) {
+              ctx.reportError({
+                docId: ctx.docId,
+                plugin: "code-ref",
+                message: `Focus sub-region "@region: ${fname}" not found or empty inside ${relFile}${region ? `#${region}` : ""}`,
+                line: node.position?.start?.line,
+              });
+              hasInvalidFocus = true;
+              continue;
+            }
+            for (const ln of lineSet) merged.add(ln);
+          }
+          if (hasInvalidFocus) continue;
+          if (merged.size > 0 && merged.size < extracted.lineCount) {
+            focusedLines = merged;
+          }
+        }
+
+        const { code, startLine, endLine, lineCount } = extracted;
         const ext = path.extname(relFile).toLowerCase();
         const lang = node.attributes?.lang ?? EXT_TO_LANG[ext] ?? "text";
         const localId: string | undefined = node.attributes?.id;
@@ -190,6 +291,7 @@ export function codeRefPlugin(): DocPlugin {
           endLine,
           lineCount,
           localId,
+          focusedLines,
         };
         node.data = { ...node.data, codeSlice: resolved, caption };
 
@@ -231,6 +333,7 @@ export function codeRefPlugin(): DocPlugin {
 
         const caption: string = node.data?.caption ?? slice.displayPath;
         const localId = slice.localId;
+        const focusedLines = slice.focusedLines;
 
         const lineTransformer = {
           line(hastLine: any, lineNumber: number) {
@@ -239,6 +342,64 @@ export function codeRefPlugin(): DocPlugin {
               hastLine.properties["data-markc-symbol"] =
                 `${ctx.docId}#${localId}:L${lineNumber}`;
             }
+          },
+          code(hastCode: any) {
+            if (!focusedLines) return;
+            const lineNodes = (hastCode.children ?? []).filter(
+              (child: any) => child.type === "element",
+            );
+            const nextChildren: any[] = [];
+            let groupId = 0;
+            let i = 0;
+
+            while (i < lineNodes.length) {
+              const lineNo = Number(lineNodes[i].properties?.["data-line"] ?? i + 1);
+              if (focusedLines.has(lineNo)) {
+                nextChildren.push(lineNodes[i]);
+                i++;
+                continue;
+              }
+
+              const start = i;
+              while (i < lineNodes.length) {
+                const ln = Number(lineNodes[i].properties?.["data-line"] ?? i + 1);
+                if (focusedLines.has(ln)) break;
+                i++;
+              }
+              const count = i - start;
+              const gid = String(groupId++);
+
+              nextChildren.push({
+                type: "element",
+                tagName: "button",
+                properties: {
+                  type: "button",
+                  className: ["markc-code-gap"],
+                  "data-fold-group": gid,
+                  "aria-expanded": "false",
+                },
+                children: [
+                  {
+                    type: "text",
+                    value: `⋯ 展开 ${count} 行`,
+                  },
+                ],
+              });
+
+              for (let k = start; k < i; k++) {
+                const lineEl = lineNodes[k];
+                const existing = Array.isArray(lineEl.properties.className)
+                  ? lineEl.properties.className
+                  : lineEl.properties.className
+                    ? [lineEl.properties.className]
+                    : [];
+                lineEl.properties.className = [...existing, "is-folded"];
+                lineEl.properties["data-fold-group"] = gid;
+                nextChildren.push(lineEl);
+              }
+            }
+
+            hastCode.children = nextChildren;
           },
         };
 
@@ -263,12 +424,16 @@ export function codeRefPlugin(): DocPlugin {
         const idAttr = slice.localId
           ? ` id="${escapeHtml(slice.localId)}" data-markc-symbol="${escapeHtml(`${ctx.docId}#${slice.localId}`)}"`
           : "";
+        const focusClass = focusedLines ? " has-focus" : "";
+        const toggleBtn = focusedLines
+          ? `<button type="button" class="markc-code-toggle" data-label-expand="展开全部 (${slice.lineCount} 行)" data-label-collapse="仅看核心" aria-expanded="false">展开全部 (${slice.lineCount} 行)</button>`
+          : "";
 
         parent.children[index] = {
           type: "html",
           value: [
-            `<figure class="markc-code"${idAttr}>`,
-            `  <figcaption class="markc-code-header"><span>${escapeHtml(caption)}</span><span class="markc-code-path">${escapeHtml(slice.displayPath)}</span></figcaption>`,
+            `<figure class="markc-code${focusClass}"${idAttr}>`,
+            `  <figcaption class="markc-code-header"><span>${escapeHtml(caption)}</span><span class="markc-code-meta"><span class="markc-code-path">${escapeHtml(slice.displayPath)}</span>${toggleBtn}</span></figcaption>`,
             `  ${highlighted}`,
             `</figure>`,
           ].join("\n"),
@@ -287,6 +452,10 @@ export function codeRefPlugin(): DocPlugin {
           lang: slice.lang,
           value: slice.code,
         };
+        if (slice.localId) {
+          parent.children.splice(index, 0, rawAnchor(slice.localId));
+          return index + 2;
+        }
       });
     },
   };

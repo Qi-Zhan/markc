@@ -732,6 +732,70 @@ body[data-toc-collapsed="true"] .markc-toc {
   margin-bottom: 0;
 }
 
+/* ─── General Collapsible Container (`:::fold` / `:::details`) ─── */
+.markc-fold {
+  margin: 24px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  overflow: hidden;
+}
+
+.markc-fold-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13.75px;
+  font-weight: 560;
+  color: var(--fg);
+  background: var(--surface);
+  user-select: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.markc-fold-summary::-webkit-details-marker {
+  display: none;
+}
+
+.markc-fold-summary:hover {
+  color: var(--accent);
+}
+
+.markc-fold-caret {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.16s ease;
+  opacity: 0.72;
+}
+
+.markc-fold[open] > .markc-fold-summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.markc-fold[open] > .markc-fold-summary .markc-fold-caret {
+  transform: rotate(45deg);
+}
+
+.markc-fold > :not(summary) {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.markc-fold > :nth-child(2) {
+  margin-top: 14px;
+}
+
+.markc-fold > :last-child {
+  margin-bottom: 14px;
+}
+
 /* ─── Source Code Figure (`::code`) ─── */
 .markc-code {
   margin: 28px 0;
@@ -753,6 +817,33 @@ body[data-toc-collapsed="true"] .markc-toc {
   padding: 7px 14px;
 }
 
+.markc-code-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.markc-code-toggle {
+  appearance: none;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 520;
+  line-height: 1.3;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.markc-code-toggle:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .markc-code pre {
   margin: 0;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
@@ -769,6 +860,43 @@ body[data-toc-collapsed="true"] .markc-toc {
   display: inline-block;
   width: 100%;
   padding: 0.5px 6px;
+}
+
+.markc-code.has-focus .line {
+  display: block;
+  min-height: 1.55em;
+}
+
+.markc-code.has-focus .line.is-folded {
+  display: none;
+}
+
+.markc-code-gap {
+  appearance: none;
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.75;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: none;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  padding: 2px 12px 2px 44px;
+  margin: 3px 0;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.markc-code-gap:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.markc-code-gap[hidden] {
+  display: none;
 }
 
 .markc-code .line::before {
