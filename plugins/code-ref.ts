@@ -331,20 +331,25 @@ export function codeRefPlugin(): DocPlugin {
         const ext = path.extname(relFile).toLowerCase();
         const lang = node.attributes?.lang ?? EXT_TO_LANG[ext] ?? "text";
         const localId: string | undefined = node.attributes?.id;
-        const caption: string =
-          node.attributes?.caption ?? `${relFile} (L${startLine}–L${endLine})`;
+        const rawLabel = (node.attributes?.caption ?? node.attributes?.title)?.trim();
+        const displayPath = `${relFile}:L${startLine}-L${endLine}`;
+        const label =
+          rawLabel && rawLabel !== relFile && rawLabel !== displayPath
+            ? rawLabel
+            : undefined;
+        const symbolTitle = label ?? displayPath;
 
         const resolved: ResolvedCodeSlice = {
           code,
           lang,
-          displayPath: `${relFile}:L${startLine}-L${endLine}`,
+          displayPath,
           startLine,
           endLine,
           lineCount,
           localId,
           focusedLines,
         };
-        node.data = { ...node.data, codeSlice: resolved, caption };
+        node.data = { ...node.data, codeSlice: resolved, label };
 
         if (localId) {
           const codeLines = code.split("\n");
@@ -355,11 +360,11 @@ export function codeRefPlugin(): DocPlugin {
               docId: ctx.docId,
               localId,
               kind: "code",
-              title: caption,
-              summary: `${relFile} (L${startLine}–L${endLine})`,
+              title: symbolTitle,
+              summary: displayPath,
               previewHtml: [
-                `<div class="markc-card-kicker">${escapeHtml(resolved.displayPath)}</div>`,
-                `<div class="markc-card-title">${escapeHtml(caption)}</div>`,
+                `<div class="markc-card-kicker">${escapeHtml(displayPath)}</div>`,
+                ...(label ? [`<div class="markc-card-title">${escapeHtml(label)}</div>`] : []),
                 `<pre class="markc-card-code"><code>${escapeHtml(previewSnippet)}</code></pre>`,
               ].join(""),
               url: `${ctx.docId}.html#${localId}`,
@@ -379,10 +384,10 @@ export function codeRefPlugin(): DocPlugin {
                 docId: ctx.docId,
                 localId: localLineId,
                 kind: "code",
-                title: `${caption} · Line ${lineNo}`,
+                title: `${symbolTitle} · Line ${lineNo}`,
                 summary: rawLine.trim() || `Line ${lineNo}`,
                 previewHtml: [
-                  `<div class="markc-card-kicker">${escapeHtml(resolved.displayPath)} · L${lineNo}</div>`,
+                  `<div class="markc-card-kicker">${escapeHtml(displayPath)} · L${lineNo}</div>`,
                   `<pre class="markc-card-code"><code>${escapeHtml(rawLine)}</code></pre>`,
                 ].join(""),
                 url: `${ctx.docId}.html#${localLineId}`,
@@ -407,7 +412,7 @@ export function codeRefPlugin(): DocPlugin {
         const slice: ResolvedCodeSlice | undefined = node.data?.codeSlice;
         if (!slice) continue;
 
-        const caption: string = node.data?.caption ?? slice.displayPath;
+        const label: string | undefined = node.data?.label;
         const localId = slice.localId;
         const focusedLines = slice.focusedLines;
 
@@ -459,11 +464,15 @@ export function codeRefPlugin(): DocPlugin {
           ? `<button type="button" class="markc-code-toggle" aria-expanded="false" aria-label="Show full code" title="展开全部 (${slice.lineCount} 行)" data-title-expand="展开全部 (${slice.lineCount} 行)" data-title-collapse="收起折叠行">${FOLD_ICON_SVG}</button>`
           : "";
 
+        const headerInner = label
+          ? `<span>${escapeHtml(label)}</span><span class="markc-code-meta"><span class="markc-code-path">${escapeHtml(slice.displayPath)}</span>${toggleBtn}</span>`
+          : `<span class="markc-code-path">${escapeHtml(slice.displayPath)}</span>${toggleBtn ? `<span class="markc-code-meta">${toggleBtn}</span>` : ""}`;
+
         parent.children[index] = {
           type: "html",
           value: [
             `<figure class="markc-code${focusClass}"${idAttr}>`,
-            `  <figcaption class="markc-code-header"><span>${escapeHtml(caption)}</span><span class="markc-code-meta"><span class="markc-code-path">${escapeHtml(slice.displayPath)}</span>${toggleBtn}</span></figcaption>`,
+            `  <figcaption class="markc-code-header">${headerInner}</figcaption>`,
             `  ${highlighted}`,
             `</figure>`,
           ].join("\n"),
