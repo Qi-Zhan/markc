@@ -36,7 +36,7 @@
   }
 
   const savedTheme =
-    new URLSearchParams(window.location.search).get("demo_theme") ||
+    new URLSearchParams(window.location.search).get("theme") ||
     safeStorageGet("markc-theme") ||
     (window.matchMedia &&
     window.matchMedia("(prefers-color-scheme: dark)").matches

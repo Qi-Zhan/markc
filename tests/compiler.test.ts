@@ -200,7 +200,7 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   assert.doesNotMatch(gemmRaw, /:ref\[|:cite\[|:::chart|\{#step22\}/);
   assert.match(gemmRaw, /https:\/\/example\.com\/blog\/model\.html#kv-cache/);
   assert.match(gemmRaw, /!\[GEMM Performance\]\(assets\/steps\.png\)/);
-  assert.match(gemmRaw, /## 参考文献/);
+  assert.match(gemmRaw, /## References/);
 
   // Static assets copied into both dist/web/assets and dist/raw/assets
   const outDir = path.join(tmpDir, "dist");
@@ -356,6 +356,9 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
   const secondPage = dirRes.pages.find((p) => p.docId === "second")!;
   assert.ok(secondPage.symbols["first#sec-one"]);
   assert.ok(secondPage.symbols["third#sec-three"]);
+  // Without baseUrl, cross-doc :ref downgrades to a standard relative .md link
+  assert.match(dirRes.rawMarkdown["second"], /\[First\]\(first\.md#first\)/);
+  assert.match(dirRes.rawMarkdown["second"], /\[Third\]\(third\.md#third\)/);
 
   const globRes = await compileProject({
     rootDir: tmpDir,

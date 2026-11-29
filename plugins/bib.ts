@@ -155,6 +155,11 @@ function parseBibFields(body: string): Record<string, string> {
 /**
  * Bibliography plugin (`:cite[key]` or `:cite[key1, key2]`).
  */
+function resolveBibHeading(ctx: DocContext): string {
+  const lang = ctx.config.site?.lang?.toLowerCase() ?? "en";
+  return lang.startsWith("zh") ? "参考文献" : "References";
+}
+
 export function bibPlugin(): DocPlugin {
   return {
     name: "bib",
@@ -269,9 +274,10 @@ export function bibPlugin(): DocPlugin {
           })
           .join("\n");
 
+        const heading = resolveBibHeading(ctx);
         ast.children.push({
           type: "html",
-          value: `<section class="markc-references"><h2>参考文献</h2><ol>${itemsHtml}</ol></section>`,
+          value: `<section class="markc-references"><h2>${escapeHtml(heading)}</h2><ol>${itemsHtml}</ol></section>`,
         });
       }
     },
@@ -293,10 +299,11 @@ export function bibPlugin(): DocPlugin {
       });
 
       if (ctx.citedBibKeys.length > 0 && bibMap) {
+        const heading = resolveBibHeading(ctx);
         ast.children.push({
           type: "heading",
           depth: 2,
-          children: [{ type: "text", value: "参考文献" }],
+          children: [{ type: "text", value: heading }],
         });
 
         const listItems = ctx.citedBibKeys.map((key, idx) => {

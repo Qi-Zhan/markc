@@ -258,7 +258,7 @@ const rooflineBuilder: ChartMarkBuilder = (spec, ctx) => {
       Plot.text([{ x: ridge, y: peak }], {
         x: "x",
         y: "y",
-        text: () => `拐点 ${Math.round(ridge)} FLOP/B (${peak} TFLOP/s)`,
+        text: () => `Ridge ${Math.round(ridge)} FLOP/B (${peak} TFLOP/s)`,
         dy: -10,
         fill: palette.baseline,
       }),

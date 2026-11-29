@@ -31,9 +31,12 @@ function renderNavActions(site: ResolvedSiteOptions): string {
       </div>`;
 }
 
-const TOC_TOGGLE_BTN = `<button class="markc-icon-btn markc-toc-btn" id="markc-toc-toggle" type="button" aria-label="Toggle table of contents" title="目录">
+function renderTocToggleBtn(isZh: boolean): string {
+  const title = isZh ? "目录" : "Table of contents";
+  return `<button class="markc-icon-btn markc-toc-btn" id="markc-toc-toggle" type="button" aria-label="Toggle table of contents" title="${title}">
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M13 8h5M13 12h5M13 16h3"/></svg>
 </button>`;
+}
 
 const TOC_CLOSE_BTN = `<button class="markc-icon-btn markc-toc-close" id="markc-toc-close" type="button" aria-label="Close table of contents">
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -236,6 +239,7 @@ function buildPageHtml(
     })
     .join("\n");
 
+  const isZh = site.lang.toLowerCase().startsWith("zh");
   const navActions = renderNavActions(site);
 
   const tocHtml = renderTocWidget(page);
@@ -271,7 +275,7 @@ function buildPageHtml(
   <nav class="markc-nav">
     <div class="markc-nav-inner">
       <div class="markc-nav-links">
-        ${hasToc ? TOC_TOGGLE_BTN : ""}
+        ${hasToc ? renderTocToggleBtn(isZh) : ""}
         <a class="markc-brand" href="index.html">${escapeHtml(site.brand)}</a>
         ${navLinks}
       </div>

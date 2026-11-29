@@ -126,6 +126,7 @@ export function headingsPlugin(): DocPlugin {
             summary,
             previewHtml,
             url: `${ctx.docId}.html#${localId}`,
+            meta: { rawSlug: slugify(title) },
           },
           node.position?.start?.line,
         );

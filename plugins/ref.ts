@@ -92,10 +92,17 @@ export function refPlugin(): DocPlugin {
           return;
         }
 
+        const rawHash =
+          entry.kind === "heading" && typeof entry.meta?.rawSlug === "string" && entry.meta.rawSlug
+            ? `#${entry.meta.rawSlug}`
+            : entry.kind === "heading"
+              ? `#${entry.localId}`
+              : "";
+
         if (entry.docId === ctx.docId) {
           parent.children[index] = {
             type: "link",
-            url: `#${entry.localId}`,
+            url: rawHash || `#${entry.localId}`,
             children: [{ type: "text", value: label }],
           };
           return;
@@ -110,8 +117,9 @@ export function refPlugin(): DocPlugin {
           };
         } else {
           parent.children[index] = {
-            type: "text",
-            value: `${label}（见《${entry.docId}》）`,
+            type: "link",
+            url: `${entry.docId}.md${rawHash}`,
+            children: [{ type: "text", value: label }],
           };
         }
       });
