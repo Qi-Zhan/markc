@@ -5,6 +5,7 @@ import {
   extractText,
   renderInlineMathHtml,
 } from "../core/parser.js";
+import { rawAnchor } from "../core/raw-emitter.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
 
 export interface AlgLine {
@@ -137,6 +138,7 @@ export function algorithmPlugin(): DocPlugin {
               localId: localLineId,
               kind: "custom",
               title: `${title} · Line ${line.lineNo}`,
+              meta: { rawAnchor: id },
               summary: line.rawText,
               previewHtml: [
                 `<div class="markc-card-kicker">${escapeHtml(title)} · Line ${line.lineNo}</div>`,
@@ -238,11 +240,12 @@ export function algorithmPlugin(): DocPlugin {
           return `${num}: ${pad}${l.rawText}`;
         });
 
-        parent.children[index] = {
+        parent.children.splice(index, 1, rawAnchor(parsed.id), {
           type: "code",
           lang: "text",
           value: `${parsed.title}\n${"-".repeat(48)}\n${textLines.join("\n")}`,
-        };
+        });
+        return index + 2;
       });
     },
   };

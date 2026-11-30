@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { JSDOM } from "jsdom";
 import matter from "gray-matter";
 import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
@@ -7,8 +8,10 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
+import { emitDocumentLinks, resolveDocumentLinks } from "./document-links.js";
 import { parseMarkdown, slugify } from "./parser.js";
 import { emitRawMarkdown } from "./raw-emitter.js";
+import { staticDirectories } from "./static-assets.js";
 import { SymbolTable } from "./symbols.js";
 import type {
   CompileError,
@@ -30,7 +33,7 @@ const naturalCompare = (a: string, b: string): number =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
 /** Recursively collects `.md` files inside a directory, skipping hidden entries. */
-async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
+async function collectMarkdownFiles(dirPath: string, outputDir: string): Promise<string[]> {
   const entries = await fs.readdir(dirPath, { withFileTypes: true });
   entries.sort((a, b) => naturalCompare(a.name, b.name));
 
@@ -40,8 +43,9 @@ async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
       continue;
     }
     const fullPath = path.join(dirPath, entry.name);
+    if (fullPath === outputDir) continue;
     if (entry.isDirectory()) {
-      files.push(...(await collectMarkdownFiles(fullPath)));
+      files.push(...(await collectMarkdownFiles(fullPath, outputDir)));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
       files.push(fullPath);
     }
@@ -56,6 +60,7 @@ async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
 async function resolveDocFiles(
   rootDir: string,
   docsInput: string | string[],
+  outputDir: string,
   reportError: (err: CompileError) => void,
 ): Promise<string[]> {
   const entries = Array.isArray(docsInput) ? docsInput : [docsInput];
@@ -73,7 +78,12 @@ async function resolveDocFiles(
   for (const entry of entries) {
     if (GLOB_MAGIC_RE.test(entry)) {
       const matches: string[] = [];
-      for await (const rel of fs.glob(entry, { cwd: rootDir })) {
+      const exclude = (relativePath: string) => {
+        const abs = path.resolve(rootDir, relativePath);
+        return abs === outputDir || abs.startsWith(outputDir + path.sep)
+          || relativePath.split(path.sep).some(part => IGNORED_DIRS.has(part));
+      };
+      for await (const rel of fs.glob(entry, { cwd: rootDir, exclude })) {
         const abs = path.resolve(rootDir, rel);
         try {
           const stat = await fs.stat(abs);
@@ -112,7 +122,7 @@ async function resolveDocFiles(
     }
 
     if (stat.isDirectory()) {
-      const files = await collectMarkdownFiles(abs);
+      const files = await collectMarkdownFiles(abs, outputDir);
       if (files.length === 0) {
         reportError({
           docId: entry,
@@ -242,7 +252,8 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
   }
 
   // Phase 1: Discover inputs + Single-file Parse + Directive Check + Collect
-  const docFiles = await resolveDocFiles(config.rootDir, config.docs, reportError);
+  const outputDir = path.resolve(config.rootDir, config.outDir ?? "dist");
+  const docFiles = await resolveDocFiles(config.rootDir, config.docs, outputDir, reportError);
   const loadedDocs: LoadedDoc[] = [];
   const seenDocIds = new Set<string>();
 
@@ -325,7 +336,14 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
   });
 
   // Phase 2: Multi-file Linker / Reference Resolution
+  const documents = new Map(loadedDocs.map(({ ctx }) => [ctx.filePath, ctx.docId]));
+  const fragments = new Map<string, Array<{ id: string; source: string; line?: number }>>();
   for (const { ctx, ast } of loadedDocs) {
+    await resolveDocumentLinks(ctx, ast, documents, (target, id, line) => {
+      const checks = fragments.get(target) ?? [];
+      checks.push({ id, source: ctx.docId, line });
+      fragments.set(target, checks);
+    });
     for (const plugin of config.plugins) {
       if (plugin.resolve) {
         plugin.resolve(ctx, ast);
@@ -377,6 +395,7 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
 
     // Backend A: Web IR
     const webAst = structuredClone(ast);
+    emitDocumentLinks(webAst, "html");
     for (const plugin of config.plugins) {
       if (plugin.transformWeb) {
         await plugin.transformWeb(ctx, webAst);
@@ -384,6 +403,19 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
     }
     const hast = await webHtmlCompiler.run(webAst);
     const html = String(webHtmlCompiler.stringify(hast));
+
+    // HTML anchors can also be authored directly or introduced by a plugin.
+    const checks = fragments.get(ctx.docId);
+    if (checks) {
+      const dom = JSDOM.fragment(html);
+      const anchors = new Set(Array.from(dom.querySelectorAll("[id], a[name]"))
+        .flatMap(el => [el.id, el.getAttribute("name")]));
+      for (const { id, source, line } of checks) {
+        if (!anchors.has(id)) {
+          reportError({ docId: source, plugin: "link", message: `Unknown anchor "${ctx.docId}#${id}"`, line });
+        }
+      }
+    }
 
     pages.push({
       docId: ctx.docId,
@@ -396,13 +428,19 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
 
     // Backend B: Raw Markdown
     const rawAst = structuredClone(ast);
+    emitDocumentLinks(rawAst, "md");
     for (const plugin of config.plugins) {
       if (plugin.transformRaw) {
         plugin.transformRaw(ctx, rawAst);
       }
     }
     rawMarkdown[ctx.docId] = emitRawMarkdown(rawAst);
-    Object.assign(rawAssets, ctx.rawAssets);
+    for (const [asset, contents] of Object.entries(ctx.rawAssets)) {
+      if (Object.hasOwn(rawAssets, asset)) {
+        reportError({ docId: ctx.docId, plugin: "compiler", message: `Duplicate exported asset "${asset}"` });
+      }
+      rawAssets[asset] = contents;
+    }
   }
 
   return {
@@ -425,10 +463,7 @@ export async function copyStaticAssets(
   options?: { exclude?: (absPath: string) => boolean },
 ): Promise<void> {
   if (!config?.assets) return;
-  const entries = Array.isArray(config.assets) ? config.assets : [config.assets];
-
-  for (const entry of entries) {
-    const absSrc = path.resolve(config.rootDir, entry);
+  for (const { src: absSrc, dest: targetSub } of staticDirectories(config)) {
     let stat;
     try {
       stat = await fs.stat(absSrc);
@@ -437,11 +472,6 @@ export async function copyStaticAssets(
     }
     if (!stat.isDirectory()) continue;
 
-    const rel = path.relative(config.rootDir, absSrc);
-    const targetSub =
-      rel && !rel.startsWith("..") && !path.isAbsolute(rel)
-        ? rel
-        : path.basename(absSrc);
     const dest = path.join(targetDir, targetSub);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.cp(absSrc, dest, {
@@ -461,6 +491,7 @@ export async function writeLayer1Outputs(
 ): Promise<void> {
   const irDir = path.join(outDir, "ir");
   const rawDir = path.join(outDir, "raw");
+  await fs.rm(irDir, { recursive: true, force: true });
   await fs.mkdir(irDir, { recursive: true });
   await fs.rm(rawDir, { recursive: true, force: true });
   await fs.mkdir(rawDir, { recursive: true });
@@ -491,6 +522,6 @@ export async function writeLayer1Outputs(
   for (const [relAssetPath, content] of Object.entries(result.rawAssets)) {
     const dest = path.join(rawDir, relAssetPath);
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.writeFile(dest, content, "utf8");
+    await fs.writeFile(dest, content, { encoding: "utf8", flag: "wx" });
   }
 }

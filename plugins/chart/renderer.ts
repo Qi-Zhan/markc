@@ -139,7 +139,7 @@ export function renderPlotHtml(
   }
   if (isGroupedBar && uniqueSeriesDomain) {
     xConfig.domain = uniqueSeriesDomain;
-  } else if (spec.isCategoricalX && uniqueXDomain) {
+  } else if (!xConfig.domain && spec.isCategoricalX && uniqueXDomain) {
     xConfig.domain = uniqueXDomain;
   }
 
@@ -185,7 +185,7 @@ export function renderPlotHtml(
     ...(hasSeries
       ? {
           color: {
-            legend: true,
+            legend: !forStaticExport,
             ...(uniqueSeriesDomain ? { domain: uniqueSeriesDomain } : {}),
             range: palette.seriesColors,
           },
@@ -217,14 +217,33 @@ export function renderPlotHtml(
   }
 
   if (forStaticExport) {
-    const svgEl =
-      rendered.tagName.toLowerCase() === "svg"
-        ? rendered
-        : rendered.querySelector("svg");
-    if (svgEl) {
-      svgEl.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-      return svgEl.outerHTML;
+    // Plot now returns the plot SVG itself. Its HTML legend cannot travel inside
+    // an SVG image, so include the same ordinal color mapping in native SVG.
+    const svg = rendered as SVGSVGElement;
+    svg.removeAttribute("xmlns"); // XMLSerializer supplies the namespace declaration.
+    if (uniqueSeriesDomain?.length) {
+      const plotHeight = Number(svg.getAttribute("height"));
+      const totalHeight = plotHeight + 18 * uniqueSeriesDomain.length + 8;
+      svg.setAttribute("height", String(totalHeight));
+      svg.setAttribute("viewBox", `0 0 720 ${totalHeight}`);
+      const legend = sharedDom.window.document.createElementNS(svg.namespaceURI, "g");
+      legend.setAttribute("aria-label", "color legend");
+      uniqueSeriesDomain.forEach((series, index) => {
+        const y = plotHeight + index * 18 + 4;
+        const color = palette.seriesColors[index % palette.seriesColors.length];
+        legend.insertAdjacentHTML("beforeend",
+          `<rect x="52" y="${y}" width="11" height="11" fill="${color}"/>` +
+          `<text x="70" y="${y + 10}" text-anchor="start">${escapeHtml(series)}</text>`);
+      });
+      svg.appendChild(legend);
     }
+    // Image viewers may ignore the CSS background on a standalone SVG.
+    const background = sharedDom.window.document.createElementNS(svg.namespaceURI, "rect");
+    background.setAttribute("width", "100%");
+    background.setAttribute("height", "100%");
+    background.setAttribute("fill", palette.surfaceBg);
+    svg.prepend(background);
+    return new sharedDom.window.XMLSerializer().serializeToString(svg);
   }
 
   return rendered.outerHTML;

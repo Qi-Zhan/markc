@@ -92,17 +92,12 @@ export function refPlugin(): DocPlugin {
           return;
         }
 
-        const rawHash =
-          entry.kind === "heading" && typeof entry.meta?.rawSlug === "string" && entry.meta.rawSlug
-            ? `#${entry.meta.rawSlug}`
-            : entry.kind === "heading"
-              ? `#${entry.localId}`
-              : "";
+        const rawHash = "#" + String(entry.meta?.rawAnchor ?? entry.localId);
 
         if (entry.docId === ctx.docId) {
           parent.children[index] = {
             type: "link",
-            url: rawHash || `#${entry.localId}`,
+            url: rawHash,
             children: [{ type: "text", value: label }],
           };
           return;

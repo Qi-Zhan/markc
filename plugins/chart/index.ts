@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
 
+import { rawAnchor } from "../../core/raw-emitter.js";
 import { escapeHtml } from "../../core/parser.js";
 import type { DocContext, DocPlugin } from "../../core/types.js";
 import { MARK_REGISTRY } from "./marks.js";
@@ -161,7 +162,7 @@ export function chartPlugin(): DocPlugin {
         for (let rIdx = 0; rIdx < csvRows.length; rIdx++) {
           const r = csvRows[rIdx];
           const yVal = Number(r[yCol]);
-          if (!Number.isFinite(yVal)) {
+          if (!r[yCol]?.trim() || !Number.isFinite(yVal)) {
             ctx.reportError({
               docId: ctx.docId,
               plugin: "chart",
@@ -297,11 +298,12 @@ export function chartPlugin(): DocPlugin {
 
         let imageUrl = spec.fallbackImage;
         if (!imageUrl) {
-          imageUrl = `assets/${spec.id}.svg`;
+          imageUrl = `assets/charts/${ctx.docId}/${encodeURIComponent(spec.id)}.svg`;
           ctx.rawAssets[imageUrl] = renderPlotHtml(spec, true);
+          imageUrl = encodeURI(imageUrl);
         }
 
-        parent.children[index] = {
+        parent.children.splice(index, 1, rawAnchor(spec.id), {
           type: "paragraph",
           children: [
             {
@@ -310,7 +312,8 @@ export function chartPlugin(): DocPlugin {
               alt: spec.title ?? spec.id,
             },
           ],
-        };
+        });
+        return index + 2;
       });
     },
   };

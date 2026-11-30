@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { compileProject, writeLayer1Outputs } from "./core/compiler.js";
+import { publishBuild } from "./core/output.js";
 import type { MarkcConfig, UserMarkcConfig } from "./core/types.js";
 import { defaultPlugins } from "./plugins/index.js";
 import { renderStaticSite } from "./web/render-site.js";
@@ -89,8 +90,10 @@ async function main() {
   }
 
   const outDir = path.resolve(config.rootDir, config.outDir ?? "dist");
-  await writeLayer1Outputs(outDir, result, config);
-  await renderStaticSite(outDir, result, config);
+  await publishBuild(outDir, async (stage) => {
+    await writeLayer1Outputs(stage, result, config);
+    await renderStaticSite(stage, result, config);
+  });
 
   console.log(`[markc] Outputs written to:`);
   console.log(`  - Layer 1 IR & xref.json : ${path.join(outDir, "ir")}`);

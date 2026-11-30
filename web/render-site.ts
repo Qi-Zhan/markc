@@ -100,6 +100,7 @@ export async function renderStaticSite(
   config?: MarkcConfig,
 ): Promise<void> {
   const webDir = path.join(outDir, "web");
+  await fs.rm(webDir, { recursive: true, force: true });
   await fs.mkdir(webDir, { recursive: true });
 
   await copyStaticAssets(config, webDir);

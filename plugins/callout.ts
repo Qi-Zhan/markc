@@ -5,6 +5,7 @@ import {
   extractText,
   renderInlineMathHtml,
 } from "../core/parser.js";
+import { rawAnchor } from "../core/raw-emitter.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
 
 function extractMathAwareText(node: any): string {
@@ -220,6 +221,7 @@ export function calloutPlugin(): DocPlugin {
         parent.children[index] = {
           type: "blockquote",
           children: [
+            ...(node.data?.calloutId ? [rawAnchor(node.data.calloutId)] : []),
             {
               type: "paragraph",
               children: [

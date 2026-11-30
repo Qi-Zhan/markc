@@ -166,8 +166,12 @@ const barBuilder: ChartMarkBuilder = (spec, ctx) => {
   const { palette, hasSeries, idxTitle } = ctx;
   const hasFacet = Boolean(spec.facetCol);
   const isStacked = spec.mark === "bar-stack";
-  const isGrouped = !isStacked && hasSeries && !hasFacet;
-  const xField = isGrouped ? "series" : "xVal";
+  const isGrouped = !isStacked && hasSeries;
+  // Within an explicit facet, reserve one band per (category, series).
+  const band = (x: string | number, series?: string) => JSON.stringify([x, series]);
+  const xField = isGrouped && hasFacet
+    ? (row: ChartRow) => band(row.xVal, row.series)
+    : isGrouped ? "series" : "xVal";
   const fxField = hasFacet ? "facet" : isGrouped ? "xVal" : undefined;
 
   const marks: any[] = [
@@ -225,9 +229,21 @@ const barBuilder: ChartMarkBuilder = (spec, ctx) => {
     }
   }
 
+  const categories = Array.from(new Set(spec.rows.map(r => r.xVal)));
+  const series = Array.from(new Set(spec.rows.map(r => r.series)));
+  const groupedScale = isGrouped && hasFacet ? {
+    domain: categories.flatMap(x => series.map(s => band(x, s))),
+    ticks: categories.map(x => band(x, series[Math.floor(series.length / 2)])),
+    tickFormat: (key: string) => String(JSON.parse(key)[0]),
+  } : undefined;
+
   return {
     marks,
-    xDefaults: { type: "band", padding: hasFacet ? 0.22 : 0.25 },
+    xDefaults: {
+      type: "band",
+      padding: hasFacet ? 0.22 : 0.25,
+      ...groupedScale,
+    },
     yDefaults: { zero: true },
   };
 };
