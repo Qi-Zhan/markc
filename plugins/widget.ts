@@ -60,6 +60,7 @@ export function widgetPlugin(): DocPlugin {
 
         const src = rawSrc.replace(/^\.\//, "");
         const absSrc = path.resolve(ctx.config.rootDir, src);
+        ctx.watchFile?.(absSrc);
         try {
           await fs.access(absSrc);
         } catch {
@@ -75,6 +76,7 @@ export function widgetPlugin(): DocPlugin {
         const fallback = attrs.fallback?.replace(/^\.\//, "");
         if (fallback) {
           const absFallback = path.resolve(ctx.config.rootDir, fallback);
+          ctx.watchFile?.(absFallback);
           try {
             await fs.access(absFallback);
           } catch {

@@ -1,6 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+const outputNames = ["ir", "raw", "web"];
+
+/** Directories to skip when discovering or watching source files. */
+export function excludedOutputs(rootDir: string, outDir: string): string[] {
+  if (rootDir === outDir || rootDir.startsWith(outDir + path.sep)) {
+    return outputNames.map(name => path.join(outDir, name));
+  }
+  return [outDir];
+}
+
 /** Publish only compiler-owned subdirectories. Keep the previous build if emission fails. */
 export async function publishBuild(outDir: string, emit: (stage: string) => Promise<void>) {
   await fs.mkdir(outDir, { recursive: true });
@@ -13,7 +23,7 @@ export async function publishBuild(outDir: string, emit: (stage: string) => Prom
     await emit(stage);
     await fs.mkdir(lock);
     try {
-      for (const name of ["ir", "raw", "web"]) {
+      for (const name of outputNames) {
         const dest = path.join(outDir, name);
         try {
           await fs.rename(dest, path.join(stage, `previous-${name}`));

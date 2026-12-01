@@ -97,6 +97,8 @@ export type UserMarkcConfig = Omit<MarkcConfig, "rootDir" | "plugins"> & {
 };
 
 export interface ProjectContext {
+  /** Register a plugin input before reading it, so preview can also recover from missing files. */
+  watchFile?(absolutePath: string): void;
   config: MarkcConfig;
   symbols: SymbolRegistry;
   errors: CompileError[];

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { JSDOM } from "jsdom";
 import matter from "gray-matter";
+import rehypeAutolinkHeadings, { type Options as HeadingLinkOptions } from "rehype-autolink-headings";
 import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
@@ -9,6 +10,7 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 import { emitDocumentLinks, resolveDocumentLinks } from "./document-links.js";
+import { excludedOutputs } from "./output.js";
 import { parseMarkdown, slugify } from "./parser.js";
 import { emitRawMarkdown } from "./raw-emitter.js";
 import { staticDirectories } from "./static-assets.js";
@@ -33,7 +35,7 @@ const naturalCompare = (a: string, b: string): number =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
 /** Recursively collects `.md` files inside a directory, skipping hidden entries. */
-async function collectMarkdownFiles(dirPath: string, outputDir: string): Promise<string[]> {
+async function collectMarkdownFiles(dirPath: string, outputs: string[]): Promise<string[]> {
   const entries = await fs.readdir(dirPath, { withFileTypes: true });
   entries.sort((a, b) => naturalCompare(a.name, b.name));
 
@@ -43,9 +45,9 @@ async function collectMarkdownFiles(dirPath: string, outputDir: string): Promise
       continue;
     }
     const fullPath = path.join(dirPath, entry.name);
-    if (fullPath === outputDir) continue;
+    if (outputs.includes(fullPath)) continue;
     if (entry.isDirectory()) {
-      files.push(...(await collectMarkdownFiles(fullPath, outputDir)));
+      files.push(...(await collectMarkdownFiles(fullPath, outputs)));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
       files.push(fullPath);
     }
@@ -60,7 +62,7 @@ async function collectMarkdownFiles(dirPath: string, outputDir: string): Promise
 async function resolveDocFiles(
   rootDir: string,
   docsInput: string | string[],
-  outputDir: string,
+  outputs: string[],
   reportError: (err: CompileError) => void,
 ): Promise<string[]> {
   const entries = Array.isArray(docsInput) ? docsInput : [docsInput];
@@ -80,7 +82,7 @@ async function resolveDocFiles(
       const matches: string[] = [];
       const exclude = (relativePath: string) => {
         const abs = path.resolve(rootDir, relativePath);
-        return abs === outputDir || abs.startsWith(outputDir + path.sep)
+        return outputs.some(dir => abs === dir || abs.startsWith(dir + path.sep))
           || relativePath.split(path.sep).some(part => IGNORED_DIRS.has(part));
       };
       for await (const rel of fs.glob(entry, { cwd: rootDir, exclude })) {
@@ -122,7 +124,7 @@ async function resolveDocFiles(
     }
 
     if (stat.isDirectory()) {
-      const files = await collectMarkdownFiles(abs, outputDir);
+      const files = await collectMarkdownFiles(abs, outputs);
       if (files.length === 0) {
         reportError({
           docId: entry,
@@ -163,11 +165,29 @@ function rehypeExternalLinks() {
   };
 }
 
+const headingLinks: HeadingLinkOptions = {
+  behavior: "append",
+  test: heading => heading.tagName !== "h1" && "data-markc-symbol" in heading.properties,
+  properties: { className: ["markc-heading-link"], ariaLabel: "本节链接" },
+  content: {
+    type: "element",
+    tagName: "svg",
+    properties: { viewBox: "0 0 24 24", width: "1em", height: "1em", fill: "none",
+      stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", ariaHidden: "true" },
+    children: [{
+      type: "element", tagName: "path", properties: {
+        d: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+      }, children: [],
+    }],
+  },
+};
+
 /**
  * Converts a Web-transformed mdast tree into semantic HTML + pre-rendered KaTeX math.
  */
 const webHtmlCompiler = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeAutolinkHeadings, headingLinks)
   .use(rehypeExternalLinks)
   .use(rehypeKatex)
   .use(rehypeStringify, { allowDangerousHtml: true });
@@ -229,7 +249,10 @@ function validateKnownDirectives(
  *   3. Backend A (Web IR): semantic HTML + per-page symbols.json + interactive widget payloads
  *   4. Backend B (Raw Markdown): clean GFM fallback ready for Zhihu / WeChat / GitHub
  */
-export async function compileProject(config: MarkcConfig): Promise<CompileResult> {
+export async function compileProject(
+  config: MarkcConfig,
+  watchFile?: ProjectContext["watchFile"],
+): Promise<CompileResult> {
   const errors: CompileError[] = [];
   const reportError = (err: CompileError) => errors.push(err);
   const symbols = new SymbolTable(reportError);
@@ -238,6 +261,7 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
 
   const projectCtx: ProjectContext = {
     config,
+    watchFile,
     symbols,
     errors,
     store,
@@ -253,7 +277,7 @@ export async function compileProject(config: MarkcConfig): Promise<CompileResult
 
   // Phase 1: Discover inputs + Single-file Parse + Directive Check + Collect
   const outputDir = path.resolve(config.rootDir, config.outDir ?? "dist");
-  const docFiles = await resolveDocFiles(config.rootDir, config.docs, outputDir, reportError);
+  const docFiles = await resolveDocFiles(config.rootDir, config.docs, excludedOutputs(config.rootDir, outputDir), reportError);
   const loadedDocs: LoadedDoc[] = [];
   const seenDocIds = new Set<string>();
 

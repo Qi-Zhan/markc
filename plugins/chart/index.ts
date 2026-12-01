@@ -119,6 +119,7 @@ export function chartPlugin(): DocPlugin {
         }
 
         const csvPath = path.resolve(ctx.config.rootDir, src);
+        ctx.watchFile?.(csvPath);
         let csvText: string;
         try {
           csvText = await fs.readFile(csvPath, "utf8");

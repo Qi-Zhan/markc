@@ -71,10 +71,10 @@
     if (!entry && !extraHtml) return;
 
     cancelHide();
+    const isFootnote = anchorEl.hasAttribute("data-footnote-ref");
+    card.classList.toggle("is-footnote", isFootnote);
     card.innerHTML = (extraHtml || "") + (entry ? entry.previewHtml : "");
 
-    const maxW = Math.min(380, window.innerWidth - 24);
-    card.style.maxWidth = maxW + "px";
     card.style.left = "0px";
     card.style.top = "0px";
     card.hidden = false;
@@ -85,10 +85,10 @@
 
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
-    let top =
-      spaceBelow >= cardH || spaceBelow >= spaceAbove
-        ? window.scrollY + rect.bottom + 8
-        : window.scrollY + rect.top - cardH - 8;
+    const gap = isFootnote ? 6 : 8;
+    const showAbove = (isFootnote && spaceAbove >= cardH + gap)
+      || (spaceBelow < cardH && spaceAbove > spaceBelow);
+    let top = window.scrollY + (showAbove ? rect.top - cardH - gap : rect.bottom + gap);
 
     const minTop = window.scrollY + 12;
     const maxTop = Math.max(minTop, window.scrollY + window.innerHeight - cardH - 12);
@@ -193,30 +193,42 @@
 
   window.markc = { preview, navigate, highlight };
 
-  // --- Unified binding for `:ref`, `:cite`, algorithm links, and chart marks ---
+  // --- Unified binding for references, chart marks, and Markdown footnotes ---
   document
-    .querySelectorAll("[data-markc-ref], [data-markc-metric]")
+    .querySelectorAll("[data-markc-ref], [data-markc-metric], a[data-footnote-ref]")
     .forEach((el) => {
       const symbolId = el.getAttribute("data-markc-ref");
       const metricHtml = el.getAttribute("data-markc-metric");
+      const footnote = el.hasAttribute("data-footnote-ref")
+        ? document.getElementById(el.hash.slice(1))?.cloneNode(true)
+        : null;
+      footnote?.querySelectorAll("[data-footnote-backref]").forEach((link) => link.remove());
+      const previewHtml = footnote?.innerHTML ?? metricHtml;
 
-      if (shouldHoverPreview(symbolId, metricHtml)) {
+      if (footnote || shouldHoverPreview(symbolId, metricHtml)) {
         const delay = metricHtml ? CHART_HOVER_DELAY_MS : TEXT_HOVER_DELAY_MS;
+        const showPreview = () => {
+          cancelShow();
+          preview(symbolId, el, previewHtml);
+          if (symbolId && metricHtml) highlight([symbolId]);
+        };
 
         el.addEventListener("mouseenter", () => {
           cancelHide();
           cancelShow();
-          showTimer = setTimeout(() => {
-            showTimer = null;
-            preview(symbolId, el, metricHtml);
-            if (symbolId && metricHtml) highlight([symbolId]);
-          }, delay);
+          showTimer = setTimeout(showPreview, delay);
         });
 
         el.addEventListener("mouseleave", () => {
           if (metricHtml) highlight([]);
           scheduleHide();
         });
+
+        if (footnote) {
+          el.addEventListener("focus", showPreview);
+          el.addEventListener("blur", hideCardNow);
+          el.addEventListener("click", hideCardNow);
+        }
       }
 
       if (symbolId) {

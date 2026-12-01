@@ -57,6 +57,7 @@ export function diagramPlugin(): DocPlugin {
           continue;
         }
 
+        ctx.watchFile?.(absPath);
         let svgContent: string;
         try {
           svgContent = await fs.readFile(absPath, "utf8");

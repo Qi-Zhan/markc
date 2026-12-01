@@ -28,7 +28,10 @@ export default {
 ```bash
 markc check   # 静态校验全部文档（悬空引用 / 缺失代码标记 / 未知指令直接非零退出）
 markc build   # 生成 dist/ir/ + dist/raw/ + dist/web/
+markc serve   # 在 http://127.0.0.1:8766/ 预览，保存后自动重建并刷新当前页
 ```
+
+可用 `markc serve --port 9000` 更换端口，用 Ctrl+C 停止服务。正文、配图、图表数据和正文引用的源码文件都会触发刷新。构建出错时，终端会显示原因，浏览器保留上一次成功的页面。修改 `markc.config.*` 后需重启服务。自定义插件读取额外文件时，可在读取前调用 `ctx.watchFile?.(absolutePath)`，让预览跟踪该文件。
 
 ## 代码结构
 

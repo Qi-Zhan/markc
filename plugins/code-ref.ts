@@ -255,6 +255,7 @@ export function codeRefPlugin(): DocPlugin {
           continue;
         }
 
+        ctx.watchFile?.(absPath);
         let fileContent: string;
         try {
           fileContent = await fs.readFile(absPath, "utf8");

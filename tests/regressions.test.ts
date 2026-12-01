@@ -133,3 +133,45 @@ test("repeated directory and glob builds skip the configured output and retire d
   await assert.rejects(publishBuild(dest, async () => { throw Error("failed build"); }), /failed build/);
   await fs.access(path.join(dest, "web/one.html"));
 });
+
+test("root output skips generated chapters for directory and glob discovery", async t => {
+  const cfg = { ...await project(t), outDir: "." };
+  const chapter = "# Notes\n";
+  await fs.mkdir(path.join(cfg.rootDir, "raw"));
+  await fs.writeFile(path.join(cfg.rootDir, "notes.md"), chapter);
+  await fs.writeFile(path.join(cfg.rootDir, "raw/notes.md"), chapter);
+  for (const docs of [".", "**/*.md"]) {
+    const result = await compileProject({ ...cfg, docs });
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.pages.map(page => page.docId), ["notes"]);
+  }
+});
+
+test("heading permalinks and footnote previews use the generated targets", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "chapter.md"),
+    "# Chapter\n\n## Example $x^2$ {#example}\n\nModel training.[^note]\n\n[^note]: Pretraining only.\n");
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  const page = result.pages[0];
+  const dom = new JSDOM(page.html + '<script id="markc-page-data" type="application/json">{}</script>',
+    { url: "http://localhost/chapter.html", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const [link] = doc.querySelectorAll<HTMLAnchorElement>("a.markc-heading-link");
+  assert.equal(link.parentElement?.id, "example");
+  assert.equal(link.hash, "#example");
+  assert.equal(link.tabIndex, 0);
+  assert.ok(link.parentElement?.querySelector(".katex"));
+  assert.doesNotMatch(result.rawMarkdown.chapter, /markc-heading-link/);
+
+  dom.window.eval(await fs.readFile(new URL("../runtime/bus.js", import.meta.url), "utf8"));
+  const marker = doc.querySelector<HTMLAnchorElement>("sup a[data-footnote-ref]")!;
+  marker.focus();
+  const card = doc.querySelector<HTMLElement>(".markc-hover-card.is-footnote")!;
+  assert.equal(card.hidden, false);
+  assert.equal(card.textContent?.trim(), "Pretraining only.");
+  assert.equal(card.querySelector("[data-footnote-backref]"), null);
+  marker.blur();
+  assert.equal(card.hidden, true);
+});

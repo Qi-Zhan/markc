@@ -1,14 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 
 import { compileProject, writeLayer1Outputs } from "./core/compiler.js";
 import { publishBuild } from "./core/output.js";
-import type { MarkcConfig, UserMarkcConfig } from "./core/types.js";
+import type { MarkcConfig, ProjectContext, UserMarkcConfig } from "./core/types.js";
 import { defaultPlugins } from "./plugins/index.js";
 import { renderStaticSite } from "./web/render-site.js";
 
-const VALID_COMMANDS = new Set(["build", "check"]);
+const USAGE = "Usage: markc <build|check|serve> [config-file] (serve options: --port <port>)";
 const DEFAULT_CONFIG_CANDIDATES = [
   "markc.config.ts",
   "markc.config.mjs",
@@ -53,31 +54,15 @@ async function loadConfig(explicitPath?: string): Promise<MarkcConfig> {
   };
 }
 
-async function main() {
-  const command = process.argv[2] ?? "build";
-  const configArg = process.argv[3];
-
-  if (command === "-h" || command === "--help" || command === "help") {
-    console.log("Usage: markc <build|check> [config-file]");
-    return;
-  }
-
-  if (!VALID_COMMANDS.has(command)) {
-    console.error(`Usage: markc <build|check> [config-file]`);
-    console.error(`Unknown command: "${command}"`);
-    process.exit(1);
-  }
-
-  const config = await loadConfig(configArg);
-  const result = await compileProject(config);
+async function compile(config: MarkcConfig, write: boolean, watchFile?: ProjectContext["watchFile"]) {
+  const result = await compileProject(config, watchFile);
 
   if (result.errors.length > 0) {
-    console.error(`\n[markc] Found ${result.errors.length} compile error(s):`);
-    for (const err of result.errors) {
+    const diagnostics = result.errors.map(err => {
       const loc = err.line ? `:${err.line}` : "";
-      console.error(`  - [${err.docId}${loc}] (${err.plugin}) ${err.message}`);
-    }
-    process.exit(1);
+      return `  - [${err.docId}${loc}] (${err.plugin}) ${err.message}`;
+    });
+    throw new Error(`Found ${result.errors.length} compile error(s):\n${diagnostics.join("\n")}`);
   }
 
   const symbolCount = Object.keys(result.xref.symbols).length;
@@ -85,9 +70,7 @@ async function main() {
     `[markc] Checked ${result.pages.length} doc(s), ${symbolCount} symbol(s) — 0 errors.`,
   );
 
-  if (command === "check") {
-    return;
-  }
+  if (!write) return;
 
   const outDir = path.resolve(config.rootDir, config.outDir ?? "dist");
   await publishBuild(outDir, async (stage) => {
@@ -99,6 +82,33 @@ async function main() {
   console.log(`  - Layer 1 IR & xref.json : ${path.join(outDir, "ir")}`);
   console.log(`  - Raw Markdown (export)  : ${path.join(outDir, "raw")}`);
   console.log(`  - Interactive Web        : ${path.join(outDir, "web/index.html")}`);
+}
+
+async function main() {
+  const command = process.argv[2] ?? "build";
+  const { positionals, values } = parseArgs({
+    args: process.argv.slice(3),
+    options: { port: { type: "string" }, help: { type: "boolean", short: "h" } },
+    allowPositionals: true,
+  });
+  if (values.help || ["-h", "--help", "help"].includes(command)) {
+    console.log(USAGE);
+    return;
+  }
+  if (!["build", "check", "serve"].includes(command) || positionals.length > 1 ||
+      (values.port !== undefined && command !== "serve")) throw new Error(USAGE);
+
+  const config = await loadConfig(positionals[0]);
+  if (command === "serve") {
+    const port = Number(values.port ?? 8766);
+    if (!/^\d+$/.test(values.port ?? "8766") || !Number.isInteger(port) || port > 65535) {
+      throw new Error("--port must be an integer from 0 to 65535");
+    }
+    const { serve } = await import("./web/serve.js");
+    await serve(config, port, watchFile => compile(config, true, watchFile));
+  } else {
+    await compile(config, command === "build");
+  }
 }
 
 main().catch((err) => {
