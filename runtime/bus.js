@@ -193,6 +193,68 @@
 
   window.markc = { preview, navigate, highlight };
 
+  // Correspondences are local to a comparison. An explicit scope can span several figures.
+  function syncScope(el) {
+    return el.closest("[data-markc-sync-scope]") || el.closest(".markc-diagram-fig");
+  }
+
+  function syncMember(target) {
+    if (!(target instanceof Element)) return null;
+    const member = target.closest("[data-markc-sync]");
+    const scope = member && syncScope(member);
+    return scope && scope === syncScope(target) ? member : null;
+  }
+
+  function syncGroups(el) {
+    return el.getAttribute("data-markc-sync").match(/\S+/g) || [];
+  }
+
+  let hoveredMember = null;
+  let focusedMember = null;
+  let syncSource = null;
+  let syncPeers = [];
+  function updateSync(source) {
+    if (source === syncSource) return;
+    syncSource = source;
+    for (const peer of syncPeers) peer.classList.remove("markc-sync-active", "markc-sync-muted");
+    syncPeers = [];
+    const scope = source && syncScope(source);
+    if (!scope || !source.hasAttribute("data-markc-sync")) return;
+    const names = new Set(syncGroups(source));
+    if (!names.size) return;
+    syncPeers = Array.from(scope.querySelectorAll("[data-markc-sync]")).filter(el => syncScope(el) === scope);
+    for (const peer of syncPeers) {
+      if (syncGroups(peer).some(name => names.has(name))) {
+        peer.classList.add("markc-sync-active");
+      }
+    }
+    // Parents appear first. Fade an unrelated branch once, keeping matches and nested scopes intact.
+    const boundary = scope.hasAttribute("data-markc-sync-scope")
+      ? "[data-markc-sync-scope]" : "[data-markc-sync-scope], .markc-diagram-fig";
+    for (const peer of syncPeers) {
+      if (peer.closest(".markc-sync-active, .markc-sync-muted")) continue;
+      if (peer.querySelector(`.markc-sync-active, ${boundary}`)) continue;
+      peer.classList.add("markc-sync-muted");
+    }
+  }
+
+  document.addEventListener("pointerover", event => {
+    hoveredMember = syncMember(event.target);
+    updateSync(hoveredMember || focusedMember);
+  });
+  document.addEventListener("pointerout", event => {
+    hoveredMember = syncMember(event.relatedTarget);
+    updateSync(hoveredMember || focusedMember);
+  });
+  document.addEventListener("focusin", event => {
+    focusedMember = event.target.matches(":focus-visible") ? syncMember(event.target) : null;
+    updateSync(focusedMember || hoveredMember);
+  });
+  document.addEventListener("focusout", () => {
+    focusedMember = null;
+    updateSync(hoveredMember);
+  });
+
   // --- Unified binding for references, chart marks, and Markdown footnotes ---
   document
     .querySelectorAll("[data-markc-ref], [data-markc-metric], a[data-footnote-ref]")
@@ -232,6 +294,15 @@
       }
 
       if (symbolId) {
+        if (el.getAttribute("role") === "link" && el.localName !== "a") {
+          el.addEventListener("keydown", event => {
+            if (event.target === el && event.key === "Enter") {
+              event.preventDefault();
+              hideCardNow();
+              navigate(symbolId);
+            }
+          });
+        }
         el.addEventListener("click", (ev) => {
           if (
             ev.metaKey ||

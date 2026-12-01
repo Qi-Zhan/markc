@@ -241,3 +241,87 @@ test("invalid GitHub repository settings produce a configuration diagnostic", as
     assert.match(result.errors[0]?.message ?? "", /site\.githubRepo/);
   }
 });
+
+test("sync groups link HTML and SVG locally, with independent pointer, focus, and ref navigation", async t => {
+  const dom = new JSDOM(`<script id="markc-page-data" type="application/json">{"docId":"doc","symbols":{"doc#target":{"docId":"doc","localId":"target","url":"#target","kind":"code","previewHtml":"Code preview"},"doc#heading":{"docId":"doc","localId":"heading","kind":"heading","previewHtml":"Heading preview"}}}</script>
+    <div data-markc-sync-scope>
+      <span id="word" tabindex="0" data-markc-sync="position">Position</span>
+      <figure class="markc-diagram-fig"><svg>
+        <g id="attention" data-markc-sync="attention">
+          <g id="query" data-markc-sync="position query" data-markc-ref="doc#target" role="link" tabindex="0"><rect/></g>
+          <g id="key" data-markc-sync="position"></g>
+          <g id="only-query" data-markc-sync="query"></g>
+        </g>
+        <g id="mlp" data-markc-sync="ffn"><g id="up" data-markc-sync="up"></g></g>
+      </svg></figure>
+      <div id="guard" data-markc-sync="aside"><div data-markc-sync-scope><span id="nested" data-markc-sync="position"></span></div></div>
+      <math><mi id="math" data-markc-sync="measure">x</mi></math>
+      <span id="metric" data-markc-sync="measure" data-markc-metric="Value: 42"></span>
+      <span id="section" data-markc-sync="section" data-markc-ref="doc#heading"></span>
+    </div>
+    <figure class="markc-diagram-fig"><svg><g id="other" data-markc-sync="position"></g></svg></figure>
+    <p id="target"></p>`, { url: "http://localhost/doc.html", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const win = dom.window;
+  const doc = win.document;
+  const byId = (id: string) => doc.getElementById(id)!;
+  byId("target").scrollIntoView = () => {};
+  win.eval(await fs.readFile(new URL("../runtime/bus.js", import.meta.url), "utf8"));
+  const active = () => Array.from(doc.querySelectorAll(".markc-sync-active"), el => el.id);
+  function move(type: string, from: Element, to: Element | null = null) {
+    from.dispatchEvent(new win.MouseEvent(type, { bubbles: true, relatedTarget: to }));
+  }
+
+  byId("word").focus();
+  assert.deepEqual(active(), ["word", "query", "key"]); // shared group, no transitive matches
+  const muted = (id: string) => byId(id).classList.contains("markc-sync-muted");
+  assert.ok(muted("mlp") && !muted("up")); // one opacity for the whole unrelated branch
+  assert.ok(!muted("attention") && muted("only-query")); // highlight inside a partly muted branch
+  assert.ok(!muted("guard") && !muted("nested")); // leave the nested scope fully visible
+  move("pointerover", byId("query").firstElementChild!);
+  assert.deepEqual(active(), ["word", "query", "key", "only-query"]);
+  byId("query").dispatchEvent(new win.MouseEvent("mouseenter"));
+  await new Promise(resolve => setTimeout(resolve, 260));
+  const card = doc.querySelector<HTMLElement>(".markc-hover-card")!;
+  assert.ok(!card.hidden);
+  assert.equal(card.textContent, "Code preview");
+  assert.ok(byId("query").classList.contains("markc-sync-active"));
+  byId("query").dispatchEvent(new win.MouseEvent("mouseleave"));
+  move("pointerout", byId("query"), doc.body);
+  assert.deepEqual(active(), ["word", "query", "key"]); // keyboard focus still on the word
+  byId("word").blur();
+  assert.deepEqual(active(), []);
+  assert.equal(doc.querySelector(".markc-sync-muted"), null);
+
+  move("pointerover", byId("metric"));
+  byId("metric").dispatchEvent(new win.MouseEvent("mouseenter"));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual(active(), ["math", "metric"]);
+  assert.ok(!card.hidden);
+  assert.equal(card.textContent, "Value: 42");
+  byId("metric").dispatchEvent(new win.MouseEvent("mouseleave"));
+  move("pointerover", byId("math")); // MathML source can have no dataset
+  assert.deepEqual(active(), ["math", "metric"]);
+  move("pointerover", byId("section"));
+  byId("section").dispatchEvent(new win.MouseEvent("mouseenter"));
+  await new Promise(resolve => setTimeout(resolve, 260));
+  assert.ok(card.hidden, "a same-page heading still gets a quiet jump");
+  assert.deepEqual(active(), ["section"]);
+
+  move("pointerover", byId("nested"));
+  assert.deepEqual(active(), ["nested"]);
+  move("pointerout", byId("nested"), byId("other"));
+  assert.deepEqual(active(), ["other"]);
+  byId("word").focus();
+  assert.deepEqual(active(), ["word", "query", "key"]);
+  byId("word").blur();
+  assert.deepEqual(active(), ["other"]); // pointer stayed on the other figure
+  move("pointerout", byId("other"));
+
+  byId("query").dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  assert.equal(win.location.hash, "#target");
+  win.history.replaceState(null, "", "/doc.html");
+  byId("query").focus();
+  byId("query").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.equal(win.location.hash, "#target");
+});

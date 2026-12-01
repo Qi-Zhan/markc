@@ -34,6 +34,12 @@ markc serve   # 在 http://127.0.0.1:8766/ 预览，保存后自动重建并刷�
 
 可用 `markc serve --port 9000` 更换端口，用 Ctrl+C 停止服务。正文、配图、图表数据和正文引用的源码文件都会触发刷新。构建出错时，终端会显示原因，浏览器保留上一次成功的页面。修改 `markc.config.*` 后需重启服务。自定义插件读取额外文件时，可在读取前调用 `ctx.watchFile?.(absolutePath)`，让预览跟踪该文件。
 
+## 对照高亮
+
+在 `::diagram` 的 SVG 中给对应的模块加上相同的 `data-markc-sync`。例如，左右两侧的词嵌入模块都标为 `<g data-markc-sync="embedding" tabindex="0">…</g>`。悬停或用 Tab 聚焦任一模块，同组模块会一起高亮。同一个组可以有多个对应块。一个模块兼具两种作用时，可以用空格列出两个组名。已有的引用和数据点仍按原规则显示悬浮卡片，点击引用可跳到正文。若希望一个框里的文字始终一起高亮，把 `data-markc-sync` 标在外层组上即可。
+
+每张图默认独立。要联动 HTML 文字、表格或多张图，可在共同的外层元素上加 `data-markc-sync-scope`，并在各处复用同一组名。嵌套的显式范围各自独立。
+
 ## 代码结构
 
 1. **[`core/types.ts`](core/types.ts)**：内核边界（`SymbolEntry`、`DocPlugin`、`WebPageIR`、`UserMarkcConfig`）。

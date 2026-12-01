@@ -1189,14 +1189,28 @@ rect.markc-plot-mark:hover {
   cursor: pointer;
 }
 
-.markc-diagram-wrap [data-markc-ref] rect {
-  transition: stroke 0.16s ease, stroke-opacity 0.16s ease, filter 0.16s ease;
+/* Linked parts keep their layout in both HTML and inline SVG. */
+.markc-sync-active:not(svg *),
+svg :is(a, image, use).markc-sync-active,
+svg g.markc-sync-active:not(:has(> :is(rect, circle, ellipse, polygon, path, line, polyline))) {
+  background-color: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
+.markc-sync-muted { opacity: 0.7; }
+svg .markc-sync-muted { opacity: 0.45; }
 
-.markc-diagram-wrap [data-markc-ref]:hover > rect {
-  stroke: var(--accent) !important;
-  stroke-opacity: 0.9 !important;
-  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08));
+.markc-diagram-wrap [data-markc-ref]:hover:not(.markc-sync-active *) > rect,
+svg .markc-sync-active:is(rect, circle, ellipse, polygon, path, line, polyline),
+svg g.markc-sync-active > :nth-child(1 of rect, circle, ellipse, polygon, path, line, polyline) {
+  stroke: var(--accent);
+  stroke-width: 2.25px;
+  stroke-opacity: 1;
+  filter: none;
+}
+svg .markc-sync-active:is(text, tspan) {
+  fill: var(--accent);
+  text-decoration: underline;
 }
 
 /* ─── Interactive Widgets (`::widget[...]`) ─── */
