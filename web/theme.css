@@ -239,15 +239,41 @@ body {
 /* ─── Centered Layout + Left TOC Rail / Drawer ─── */
 .markc-shell {
   display: grid;
-  grid-template-columns: 1fr minmax(0, 760px) 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 760px) minmax(0, 1fr);
   align-items: start;
-  padding: 56px 24px 128px;
+  padding: 56px 24px 24px;
 }
 
 .markc-shell.is-single {
   display: block;
   max-width: 808px;
   margin: 0 auto;
+}
+
+.markc-footer {
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 10px 0 18px;
+  border-top: 1px solid var(--border);
+}
+
+.markc-credit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.markc-credit a {
+  color: var(--fg-secondary);
+  font-weight: 600;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.markc-credit a:is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration-color: currentColor;
 }
 
 .markc-article {
@@ -264,7 +290,7 @@ body {
 .markc-toc {
   grid-column: 1;
   justify-self: end;
-  width: 216px;
+  width: min(216px, calc(100% - 36px));
   margin-right: 36px;
   padding-right: 10px;
   position: sticky;
@@ -392,7 +418,7 @@ body[data-toc-collapsed="true"] .markc-toc {
     display: block;
     max-width: 808px;
     margin: 0 auto;
-    padding: 40px 24px 108px;
+    padding: 40px 24px 20px;
   }
 
   .markc-rail-spacer {
@@ -1436,16 +1462,14 @@ rect.markc-plot-mark:hover {
 .markc-pager {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  margin-top: 64px;
-  padding-top: 24px;
-  border-top: 1px solid var(--border);
+  column-gap: 20px;
+  margin-bottom: 6px;
 }
 
 .markc-pager a.markc-pager-link {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
   padding: 4px 0;
   text-decoration: none;
@@ -1454,12 +1478,14 @@ rect.markc-plot-mark:hover {
   transition: color 0.14s ease;
 }
 
-.markc-pager a.markc-pager-link.is-next {
-  align-items: flex-end;
+.markc-pager a.markc-pager-link:where(.is-next) {
+  grid-column: 2;
+  flex-direction: row-reverse;
   text-align: right;
 }
 
 .markc-pager-label {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1477,6 +1503,8 @@ rect.markc-plot-mark:hover {
 }
 
 .markc-pager-title {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   font-size: 14.5px;
   font-weight: 560;
   line-height: 1.45;
@@ -1504,18 +1532,17 @@ rect.markc-plot-mark:hover {
   border-radius: var(--radius-sm);
 }
 
-.markc-pager-spacer {
-  display: block;
+.markc-pager a.markc-pager-link:only-child {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 560px) {
-  .markc-pager {
-    grid-template-columns: 1fr;
-    gap: 18px;
-    margin-top: 48px;
+  .markc-pager a.markc-pager-link {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
   }
-
-  .markc-pager-spacer {
-    display: none;
+  .markc-pager a.markc-pager-link.is-next {
+    align-items: flex-end;
   }
 }

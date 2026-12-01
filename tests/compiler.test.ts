@@ -216,12 +216,15 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   const gemmHtml = await fs.readFile(path.join(outDir, "web/gemm.html"), "utf8");
   const faHtml = await fs.readFile(path.join(outDir, "web/flash-attn.html"), "utf8");
   const indexList = await fs.readFile(path.join(outDir, "web/index.html"), "utf8");
+  assert.match(indexList, /<p class="markc-credit">本站使用 /);
+  assert.match(modelHtml, /<p class="markc-credit">本文档使用 /);
   for (const html of [indexList, modelHtml, gemmHtml, faHtml]) {
+    assert.match(html, /<p class="markc-credit">(?:本站|本文档)使用 <a href="https:\/\/github\.com\/Qi-Zhan\/markc"[^>]*>markc<\/a> 构建<\/p>/);
     const headNav = html.match(/<nav class="markc-nav">[\s\S]*?<\/nav>/)![0];
     assert.doesNotMatch(headNav, /href="(?:gemm|model|flash-attn)\.html"|markc-github-link/);
   }
   assert.match(indexList, /href="gemm\.html"/);
-  assert.match(modelHtml, /class="markc-pager"/);
+  assert.match(modelHtml, /<footer[^>]*>\s*<nav class="markc-pager"[\s\S]*?<\/nav>\s*<p class="markc-credit">/);
   assert.doesNotMatch(modelHtml, /rel="prev"/);
   assert.match(modelHtml, /href="gemm\.html" rel="next"/);
   assert.match(gemmHtml, /href="model\.html" rel="prev"/);
@@ -454,6 +457,7 @@ test("supports ::widget with compile-time validation, site config, index='first'
 
   const indexHtml = await fs.readFile(path.join(outDir, "web/index.html"), "utf8");
   for (const html of [indexHtml, await fs.readFile(path.join(outDir, "web/intro.html"), "utf8")]) {
+    assert.match(html, /<p class="markc-credit">This document was built with <a href="https:\/\/github\.com\/Qi-Zhan\/markc"[^>]*>markc<\/a><\/p>/);
     assert.match(html, /class="markc-icon-btn markc-github-link" href="https:\/\/github\.com\/example\/notes"/);
   }
   assert.match(indexHtml, /<html lang="en">/);

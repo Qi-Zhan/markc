@@ -37,6 +37,17 @@ function renderNavActions(site: ResolvedSiteOptions): string {
       </div>`;
 }
 
+function renderFooter(lang: string, page: "index" | "document", pager = ""): string {
+  const link = '<a href="https://github.com/Qi-Zhan/markc" target="_blank" rel="noopener noreferrer">markc</a>';
+  const credit = lang.toLowerCase().startsWith("zh")
+    ? `${page === "index" ? "本站" : "本文档"}使用 ${link} 构建`
+    : `This ${page === "index" ? "site" : "document"} was built with ${link}`;
+  return `<footer class="markc-footer" id="markc-footer">
+    ${pager}
+    <p class="markc-credit">${credit}</p>
+  </footer>`;
+}
+
 function renderTocToggleBtn(isZh: boolean): string {
   const title = isZh ? "目录" : "Table of contents";
   return `<button class="markc-icon-btn markc-toc-btn" id="markc-toc-toggle" type="button" aria-label="Toggle table of contents" title="${title}">
@@ -200,6 +211,7 @@ export async function renderStaticSite(
       <ul class="markc-index-list">${indexItems}</ul>
     </article>
   </main>
+  ${renderFooter(site.lang, "index")}
   <script id="markc-page-data" type="application/json">{}</script>
   <script src="bus.js"></script>
   <script src="shell.js"></script>
@@ -258,14 +270,14 @@ function renderPagePager(
         <span class="markc-pager-label"><span class="markc-pager-arrow" aria-hidden="true">←</span> ${prevLabel}</span>
         <span class="markc-pager-title">${escapeHtml(prev.title)}</span>
       </a>`
-    : `<span class="markc-pager-spacer" aria-hidden="true"></span>`;
+    : "";
 
   const nextHtml = next
     ? `<a class="markc-pager-link is-next" href="${escapeHtml(next.docId)}.html" rel="next">
         <span class="markc-pager-label">${nextLabel} <span class="markc-pager-arrow" aria-hidden="true">→</span></span>
         <span class="markc-pager-title">${escapeHtml(next.title)}</span>
       </a>`
-    : `<span class="markc-pager-spacer" aria-hidden="true"></span>`;
+    : "";
 
   return `<nav class="markc-pager" aria-label="${navLabel}">
       ${prevHtml}
@@ -327,10 +339,10 @@ function buildPageHtml(
     ${tocHtml}
     <article class="markc-article">
       ${page.html}
-      ${pagerHtml}
     </article>
     ${hasToc ? '<div class="markc-rail-spacer" aria-hidden="true"></div>' : ""}
   </main>
+  ${renderFooter(site.lang, "document", pagerHtml)}
   <script id="markc-page-data" type="application/json">${embeddedPayload}</script>
   <script src="bus.js"></script>
   <script src="shell.js"></script>${widgetScripts}
