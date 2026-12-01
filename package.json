@@ -1,7 +1,7 @@
 {
   "name": "markc",
   "version": "0.1.0",
-  "description": "A two-pass Markdown document compiler with global symbols, hover previews, interactive plugins, and dual Web / Raw Markdown backends.",
+  "description": "Markdown compiler for interactive technical books and notes — outputs both an interactive static site and clean standard Markdown, with build-time checking for refs, citations, and live code slices.",
   "type": "module",
   "bin": {
     "markc": "./bin/markc.mjs"

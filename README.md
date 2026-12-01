@@ -1,66 +1,160 @@
-# markc — A Two-Pass Markdown Document Compiler
+# markc
 
-`markc` 是面向技术教程与互动笔记的轻量文档编译器。核心思路来自经典编译器：**单文件解析 + 多文件 Linker（全局符号表）+ Plugin 扩展 + 双后端发射（交互 Web / 纯净 Raw Markdown）**。
+面向技术教程、长篇笔记与研究文档的 Markdown 编译工具。写一份扩展 Markdown 源文件，同时生成**交互式静态网站**和**纯净标准 Markdown**，并在构建期拦截断链、失效引用和过期代码片段。
 
-## 安装为全局 CLI
+## 核心特性
+
+- **双端输出**：一次构建同时输出 `dist/web/`（亮暗色自适应、KaTeX 数学公式、Shiki 代码高亮、悬浮预览卡、目录与章节导航）和 `dist/raw/`（自定义语法自动降级为标准 Markdown 与静态图片，方便同步到 GitHub、知乎、公众号等平台）。
+- **源码防漂移嵌入**：用 `::code[@repo/file#region]` 直接从代码仓库按标记抽取真实源码，支持 `focus` 折叠次要行；源码改动自动同步，标记缺失时构建报错。
+- **跨文档引用与 BibTeX 文献**：支持同篇和跨篇引用标题、代码块、算法行（`:ref[...]`）与 BibTeX 论文（`:cite[...]`），构建期静态检查所有引用，网页端悬停直接弹出预览卡。
+- **数据图表、交互架构图与小组件**：
+  - `:::chart`：直接读取 CSV 在构建期生成内联矢量图表（`line`、`step-line`、`bar`、`bar-stack`、`scatter`、`roofline`，支持分面、端标签、标注与对数刻度），网页端支持悬停读数，Raw 导出自动落盘为静态 SVG/图片。
+  - `::diagram`：内联 SVG 架构图，自适应亮暗色主题，支持点击模块跳章节（`data-markc-ref`）以及悬停/键盘聚焦**对照高亮**（`data-markc-sync`）。
+  - `::widget`：挂载自定义前端交互模块，并在 Raw 导出时降级为静态回退图。
+- **技术写作专用块**：LaTeX booktabs 风格伪代码（`:::algorithm`，支持行级引用与行尾跳转）、9 种语义提示框（`:::insight`、`:::note`、`:::tip`、`:::important`、`:::warning`、`:::caution`、`:::question`、`:::hardware`、`:::construction`）以及通用折叠块（`:::fold`）。
+- **零断链校验与热重载预览**：`markc check` 在不写盘的情况下校验全部文档与引用；`markc serve` 监听正文、图片、CSV 以及被引用的源码仓库文件，保存即自动重建并刷新浏览器。
+
+## 快速开始
+
+### 1. 安装 CLI
 
 ```bash
 pnpm install
 pnpm link --global
 ```
 
-## 在任意笔记目录使用（零 import 配置）
+### 2. 添加配置文件
 
-在你的内容仓库根目录放一个 `markc.config.ts`（或 `markc.config.json`），无需安装 `node_modules`：
+在你的文档目录根目录创建 `markc.config.ts`（也支持 `.mjs` / `.js` / `.json`，无需安装 `node_modules` 或任何 import）：
 
 ```ts
 export default {
-  site: { githubRepo: "owner/repo" }, // 可选，顶栏显示 GitHub 图标，也可填完整仓库 HTTPS 链接
-  docs: ["00.md", "01.md"], // 也支持目录或 glob，如 "docs/**/*.md"
-  bib: "references.bib",    // 可选
-  assets: "assets",         // 可选：静态图片目录
-  repos: { infra: "./repo" },
+  site: {
+    title: "我的技术笔记",
+    githubRepo: "owner/repo", // 可选：顶栏显示 GitHub 图标（支持 owner/repo 或完整 HTTPS URL）
+  },
+  docs: ["00.md", "01.md"], // 支持文件列表、目录路径或 glob（如 "docs/**/*.md"）
+  repos: { infra: "./repo" }, // 可选：供 ::code 引用的源码仓库映射
+  bib: "references.bib", // 可选：BibTeX 参考文献文件
+  assets: "assets", // 可选：静态资源目录（图片、SVG、CSV 等）
   outDir: "./dist",
 };
 ```
 
-然后直接运行：
+### 3. 运行命令
 
 ```bash
-markc check   # 静态校验全部文档（悬空引用 / 缺失代码标记 / 未知指令直接非零退出）
-markc build   # 生成 dist/ir/ + dist/raw/ + dist/web/
-markc serve   # 在 http://127.0.0.1:8766/ 预览，保存后自动重建并刷新当前页
+markc serve              # 启动本地预览（默认 http://127.0.0.1:8766/），保存自动刷新
+markc serve --port 9000  # 指定预览端口
+markc check              # 静态校验全部文档（悬空引用 / 缺失代码标记 / 未知指令均非零退出）
+markc build              # 完整构建，输出到 outDir
 ```
 
-可用 `markc serve --port 9000` 更换端口，用 Ctrl+C 停止服务。正文、配图、图表数据和正文引用的源码文件都会触发刷新。构建出错时，终端会显示原因，浏览器保留上一次成功的页面。修改 `markc.config.*` 后需重启服务。自定义插件读取额外文件时，可在读取前调用 `ctx.watchFile?.(absolutePath)`，让预览跟踪该文件。
+也可以显式指定配置文件路径：`markc build path/to/markc.config.ts`。
 
-## 对照高亮
+构建完成后会在 `outDir`（默认 `dist/`）生成三份产物：
 
-在 `::diagram` 的 SVG 中给对应的模块加上相同的 `data-markc-sync`。例如，左右两侧的词嵌入模块都标为 `<g data-markc-sync="embedding" tabindex="0">…</g>`。悬停或用 Tab 聚焦任一模块，同组模块会一起高亮。同一个组可以有多个对应块。一个模块兼具两种作用时，可以用空格列出两个组名。已有的引用和数据点仍按原规则显示悬浮卡片，点击引用可跳到正文。若希望一个框里的文字始终一起高亮，把 `data-markc-sync` 标在外层组上即可。
+- `dist/web/`：可直接部署的交互式静态站点（入口为 `index.html`）。
+- `dist/raw/`：降级后的标准 Markdown 及配套静态资源。
+- `dist/ir/`：结构化中间产物与全局符号表 `xref.json`。
 
-每张图默认独立。要联动 HTML 文字、表格或多张图，可在共同的外层元素上加 `data-markc-sync-scope`，并在各处复用同一组名。嵌套的显式范围各自独立。
+> 预览服务会跟踪正文、配图、图表 CSV 以及正文中引用的代码文件；构建失败时终端打印原因，浏览器保留上一次成功的页面。修改 `markc.config.*` 后需要重启 `markc serve`。
 
-## 代码结构
+## 写作语法速查
 
-1. **[`core/types.ts`](core/types.ts)**：内核边界（`SymbolEntry`、`DocPlugin`、`WebPageIR`、`UserMarkcConfig`）。
-2. **[`core/symbols.ts`](core/symbols.ts)**：带命名空间（`docId#localId`）的全局符号表。
-3. **[`core/compiler.ts`](core/compiler.ts)**：两阶段编译器主循环（`init → Pass 1 Collect → Pass 2 Linker Resolve → Web/Raw 双后端`）。
-4. **`plugins/`**（全部只实现 `DocPlugin` 接口，互不耦合）：
-   - [`headings.ts`](plugins/headings.ts)：标题自动注册符号 + 首段摘要，支持 `{#id}`。
-   - [`toc.ts`](plugins/toc.ts)：独立可选目录插件，支持公式渲染。
-   - [`ref.ts`](plugins/ref.ts)：`:ref[step22]` / `:ref[model#kv-cache]` 同篇与跨篇引用。
-   - [`bib.ts`](plugins/bib.ts)：标准 BibTeX 解析，`:cite[key]` Hover 论文卡片 + 文末参考文献。
-   - [`callout.ts`](plugins/callout.ts)：9 种图标 Callout（`insight` / `note` / `tip` / `important` / `warning` / `caution` / `question` / `hardware` / `construction`）。
-   - [`code-ref.ts`](plugins/code-ref.ts) & [`fenced-code.ts`](plugins/fenced-code.ts)：`::code[@repo/file#region]` 防漂移抽取源码 + Shiki 双主题构建期高亮。
-   - [`algorithm.ts`](plugins/algorithm.ts)：LaTeX booktabs 风格 `:::algorithm`，支持行级符号 `#algId:L<k>`。
-   - [`chart/`](plugins/chart/index.ts)：Observable Plot 构建期 SSR 内联 SVG 图表（支持 `MARK_REGISTRY` 与 `annotate` 标注），Raw 自动降级为静态 SVG 或图片。
-   - 多系列折线图可用 `mark="line" series="series" endLabels="true"` 把系列名称和最后一个值写在线尾。网页可悬停读取每个采样值，窄屏会重新排版。若指定 `yScale="log"`，请在 `yLabel` 中注明对数刻度。
-5. **[`runtime/bus.js`](runtime/bus.js)**（Layer 2 纯语义交互总线）：`preview` / `navigate` / `highlight`。
-6. **[`web/render-site.ts`](web/render-site.ts) + [`web/shell.js`](web/shell.js) + [`web/theme.css`](web/theme.css)**（Layer 3 站点外观壳子）。
+### 标题锚点、引用与文献
 
-## 开发命令
+```markdown
+## 1. 注意力机制 {#attention}
+
+详见 :ref[attention] 或跨篇引用 :ref[KV Cache 分析]{to="05#kv-cache"}，
+原始论文见 :cite[vaswani2017attention]。
+```
+
+### 从真实仓库嵌入源码
+
+先在源码中用 `# @region: name` / `# @endregion: name`（C/C++/JS/TS 用 `//`）标记片段，然后在文档中引用：
+
+```markdown
+::code[@infra/qwen3/model.py#rmsnorm]{id="code-rmsnorm"}
+::code[@infra/qwen3/model.py#gqa_attention]{id="code-gqa" focus="core"}
+```
+
+指定 `focus` 时，只默认展开对应的嵌套子区域，其余行可点击展开。
+
+### 内联 SVG 架构图与对照高亮
+
+```markdown
+::diagram[assets/qwen3-arch.svg]{title="架构对比"}
+```
+
+- **点击跳转**：在 SVG 元素上添加 `data-markc-ref="rmsnorm"`，构建期自动校验目标存在性，网页端点击即可跳转到对应章节。
+- **对照高亮**：给对应的模块加上相同的 `data-markc-sync` 组名（如 `<g data-markc-sync="embedding" tabindex="0">…</g>`）。悬停或用 `Tab` 聚焦任一模块时，同组模块会一起高亮；支持一对多，一个模块兼具多重角色时可用空格列出多个组名。每张图默认独立，如需跨图或与正文/表格联动，在共同外层容器上添加 `data-markc-sync-scope` 即可。
+
+### CSV 数据图表
+
+```markdown
+:::chart{id="bench" mark="line" src="data/bench.csv" x="seq_len" y="tflops" series="impl" endLabels="true" yLabel="TFLOP/s"}
+:::
+```
+
+- 支持的 `mark`：`line`、`step-line`、`bar`、`bar-stack`、`scatter`、`roofline`。
+- 常用属性：`x`、`y`、`series`、`facet`、`xLabel`、`yLabel`、`yScale="log"`（使用对数轴建议在 `yLabel` 中注明）、`endLabels="true"`（折线尾直接标出系列名与末值）。
+- CSV 中若包含 `annotate`、`target`、`note` 列，会自动生成标注文字、点击跳转与悬停说明。
+
+### 伪代码算法
+
+```markdown
+:::algorithm{id="alg-fa2" title="FlashAttention-2 Forward"}
+Input: $Q, K, V \in \mathbb{R}^{S \times D}$
+for $i = 1$ to $T_r$ do -> tiling-section
+  Compute $S_{ij} = Q_i K_j^{\mathsf T}$
+end for
+:::
+```
+
+每一行自动注册为 `#alg-fa2:L<行号>` 符号，可在正文中用 `:ref[alg-fa2:L3]` 精确引用；行尾的 `-> target` 支持点击跳转到对应小节。
+
+### 提示框与折叠块
+
+```markdown
+:::insight[为什么使用 Pre-Norm？]
+梯度可以直接沿残差主干反向传播。
+:::
+
+:::fold[展开查看完整推导]{id="proof-1"}
+这里可以放正文、公式、表格、代码块或图表。
+:::
+```
+
+如果别处 `:ref[proof-1]` 指向某个折叠块，跳转时会自动展开。
+
+### 自定义交互组件
+
+```markdown
+::widget[assets/demo.js]{fallback="assets/demo.svg" title="交互演示"}
+```
+
+网页端加载 `assets/demo.js` 挂载交互界面，Raw Markdown 导出自动降级为 `fallback` 静态图。
+
+## 配置项参考
+
+| 字段 | 必填 | 说明 |
+|---|:---:|---|
+| `docs` | 是 | Markdown 入口：单个路径、文件数组、目录路径或 glob 模式 |
+| `site` | 否 | 站点信息：`title`、`brand`、`favicon`、`githubRepo`、`index`（`"list"` \| `"first"`）、`lang`（默认 `"zh-CN"`） |
+| `repos` | 否 | 源码仓库别名映射，如 `{ infra: "../my-repo" }`，供 `::code[@infra/...]` 使用 |
+| `bib` | 否 | BibTeX 文件路径，供 `:cite[...]` 解析并在文末生成参考文献 |
+| `assets` | 否 | 静态资源目录（字符串或数组），原样复制到 `dist/web/` 与 `dist/raw/` |
+| `baseUrl` | 否 | Raw Markdown 导出时用于拼接跨文档链接的公共前缀 URL |
+| `outDir` | 否 | 构建输出目录，默认 `"dist"` |
+| `plugins` | 否 | 自定义插件列表，默认启用全部内置插件 |
+
+## 扩展插件与本地开发
+
+内置能力全部通过统一的 `DocPlugin` 接口实现（见 [`core/types.ts`](core/types.ts) 与 [`plugins/`](plugins/index.ts)），每个插件按需实现 `collect`、`resolve`、`transformWeb`、`transformRaw` 钩子。自定义插件读取外部文件前可调用 `ctx.watchFile?.(absolutePath)`，使 `markc serve` 自动跟踪变更。
 
 ```bash
 pnpm typecheck   # TypeScript 严格类型检查
-pnpm test        # 自包含单元测试套件
+pnpm test        # 运行单元测试
 ```
