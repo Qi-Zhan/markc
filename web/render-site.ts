@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { copyStaticAssets } from "../core/compiler.js";
 import { escapeHtml, renderInlineMathHtml } from "../core/parser.js";
+import { githubRepoSlug } from "../core/site-config.js";
 import type { CompileResult, MarkcConfig, WebPageIR } from "../core/types.js";
 import type { TocItem } from "../plugins/toc.js";
 import { zipDirectory } from "./zip.js";
@@ -25,7 +26,12 @@ function renderRawDownloadBtn(isZh: boolean): string {
 
 function renderNavActions(site: ResolvedSiteOptions): string {
   const isZh = site.lang.toLowerCase().startsWith("zh");
+  const githubLabel = isZh ? "在 GitHub 上查看仓库" : "View repository on GitHub";
+  const githubLink = site.githubRepo
+    ? `<a class="markc-icon-btn markc-github-link" href="https://github.com/${site.githubRepo}" target="_blank" rel="noopener noreferrer" aria-label="${githubLabel}" title="${githubLabel}"></a>`
+    : "";
   return `<div class="markc-nav-actions">
+        ${githubLink}
         ${site.hasRawZip ? renderRawDownloadBtn(isZh) : ""}
         ${renderThemeToggleBtn(isZh)}
       </div>`;
@@ -52,6 +58,7 @@ interface ResolvedSiteOptions {
   faviconTag: string;
   indexMode: "list" | "first";
   hasRawZip: boolean;
+  githubRepo?: string;
 }
 
 function faviconMime(filePath: string): string {
@@ -86,7 +93,7 @@ function resolveSiteOptions(
     ? `\n  <link rel="icon" type="${faviconMime(favicon)}" href="${escapeHtml(favicon)}" />`
     : "";
 
-  return { title, brand, lang, faviconTag, indexMode, hasRawZip };
+  return { title, brand, lang, faviconTag, indexMode, hasRawZip, githubRepo: githubRepoSlug(config?.site?.githubRepo) };
 }
 
 /**
@@ -271,13 +278,6 @@ function buildPageHtml(
   allPages: WebPageIR[],
   site: ResolvedSiteOptions,
 ): string {
-  const navLinks = allPages
-    .map((p) => {
-      const cls = p.docId === page.docId ? ' class="is-active"' : "";
-      return `<a href="${escapeHtml(p.docId)}.html"${cls}>${escapeHtml(p.docId)}</a>`;
-    })
-    .join("\n");
-
   const isZh = site.lang.toLowerCase().startsWith("zh");
   const navActions = renderNavActions(site);
 
@@ -317,7 +317,6 @@ function buildPageHtml(
       <div class="markc-nav-links">
         ${hasToc ? renderTocToggleBtn(isZh) : ""}
         <a class="markc-brand" href="index.html">${escapeHtml(site.brand)}</a>
-        ${navLinks}
       </div>
       ${navActions}
     </div>

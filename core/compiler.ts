@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { JSDOM } from "jsdom";
 import matter from "gray-matter";
-import rehypeAutolinkHeadings, { type Options as HeadingLinkOptions } from "rehype-autolink-headings";
+import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
@@ -13,6 +13,7 @@ import { emitDocumentLinks, resolveDocumentLinks } from "./document-links.js";
 import { excludedOutputs } from "./output.js";
 import { parseMarkdown, slugify } from "./parser.js";
 import { emitRawMarkdown } from "./raw-emitter.js";
+import { githubRepoSlug } from "./site-config.js";
 import { staticDirectories } from "./static-assets.js";
 import { SymbolTable } from "./symbols.js";
 import type {
@@ -165,29 +166,16 @@ function rehypeExternalLinks() {
   };
 }
 
-const headingLinks: HeadingLinkOptions = {
-  behavior: "append",
-  test: heading => heading.tagName !== "h1" && "data-markc-symbol" in heading.properties,
-  properties: { className: ["markc-heading-link"], ariaLabel: "本节链接" },
-  content: {
-    type: "element",
-    tagName: "svg",
-    properties: { viewBox: "0 0 24 24", width: "1em", height: "1em", fill: "none",
-      stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", ariaHidden: "true" },
-    children: [{
-      type: "element", tagName: "path", properties: {
-        d: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
-      }, children: [],
-    }],
-  },
-};
-
 /**
  * Converts a Web-transformed mdast tree into semantic HTML + pre-rendered KaTeX math.
  */
 const webHtmlCompiler = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeAutolinkHeadings, headingLinks)
+  .use(rehypeAutolinkHeadings, {
+    behavior: "append",
+    test: heading => heading.tagName !== "h1" && "data-markc-symbol" in heading.properties,
+    properties: { className: ["markc-heading-link"], ariaLabel: "本节链接" },
+  })
   .use(rehypeExternalLinks)
   .use(rehypeKatex)
   .use(rehypeStringify, { allowDangerousHtml: true });
@@ -381,6 +369,10 @@ export async function compileProject(
   };
 
   const webOnlyAssets = new Set<string>();
+  const repo = config.site?.githubRepo;
+  if (repo != null && (typeof repo !== "string" || (repo.trim() && !githubRepoSlug(repo)))) {
+    reportError({ docId: "compiler", plugin: "compiler", message: "site.githubRepo expects owner/repo or an HTTPS GitHub repository URL" });
+  }
   if (config.site?.favicon) {
     const absFavicon = path.resolve(config.rootDir, config.site.favicon);
     try {

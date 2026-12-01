@@ -15,6 +15,7 @@ pnpm link --global
 
 ```ts
 export default {
+  site: { githubRepo: "owner/repo" }, // 可选，顶栏显示 GitHub 图标，也可填完整仓库 HTTPS 链接
   docs: ["00.md", "01.md"], // 也支持目录或 glob，如 "docs/**/*.md"
   bib: "references.bib",    // 可选
   assets: "assets",         // 可选：静态图片目录
@@ -47,6 +48,7 @@ markc serve   # 在 http://127.0.0.1:8766/ 预览，保存后自动重建并刷�
    - [`code-ref.ts`](plugins/code-ref.ts) & [`fenced-code.ts`](plugins/fenced-code.ts)：`::code[@repo/file#region]` 防漂移抽取源码 + Shiki 双主题构建期高亮。
    - [`algorithm.ts`](plugins/algorithm.ts)：LaTeX booktabs 风格 `:::algorithm`，支持行级符号 `#algId:L<k>`。
    - [`chart/`](plugins/chart/index.ts)：Observable Plot 构建期 SSR 内联 SVG 图表（支持 `MARK_REGISTRY` 与 `annotate` 标注），Raw 自动降级为静态 SVG 或图片。
+   - 多系列折线图可用 `mark="line" series="series" endLabels="true"` 把系列名称和最后一个值写在线尾。网页可悬停读取每个采样值，窄屏会重新排版。若指定 `yScale="log"`，请在 `yLabel` 中注明对数刻度。
 5. **[`runtime/bus.js`](runtime/bus.js)**（Layer 2 纯语义交互总线）：`preview` / `navigate` / `highlight`。
 6. **[`web/render-site.ts`](web/render-site.ts) + [`web/shell.js`](web/shell.js) + [`web/theme.css`](web/theme.css)**（Layer 3 站点外观壳子）。
 

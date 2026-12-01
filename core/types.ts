@@ -56,6 +56,8 @@ export interface SiteConfig {
   brand?: string;
   /** Favicon path relative to `rootDir` (e.g. `"assets/favicon.svg"`). */
   favicon?: string;
+  /** Optional GitHub repository shown in the navbar (owner/repo or HTTPS URL). */
+  githubRepo?: string;
   /** Root `index.html` behavior: `"list"` (chapter list) or `"first"` (render first doc directly). */
   index?: "list" | "first";
   /** HTML `<html lang="...">` attribute (defaults to `"zh-CN"`). */

@@ -175,3 +175,69 @@ test("heading permalinks and footnote previews use the generated targets", async
   marker.blur();
   assert.equal(card.hidden, true);
 });
+
+test("labeled loss curves keep all samples in both web layouts and separate the final readings", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "loss.csv"),
+    "x,y,set\n1,7,train\n30,2.46,train\n60,2.160561,train\n0,12.15,valid\n60,2.273159,valid\n");
+  await fs.writeFile(path.join(cfg.rootDir, "loss.md"),
+    '# Run\n:::chart{id="loss" mark="line" x="x" y="y" series="set" endLabels="true" yScale="log" yLabel="Loss (log scale)" title="Training loss" src="loss.csv"}\n:::\n');
+
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  const figure = JSDOM.fragment(result.pages[0].html).querySelector("figure")!;
+  assert.equal(figure.firstElementChild?.textContent, "Training loss");
+  const layouts = Array.from(figure.querySelectorAll<SVGSVGElement>(".markc-plot-wrap > svg"));
+  assert.deepEqual(layouts.map(svg => svg.getAttribute("width")), ["720", "360"]);
+  for (const svg of layouts) {
+    const samples = svg.querySelectorAll(".markc-line-samples [data-markc-metric]");
+    assert.equal(samples.length, 5);
+    assert.match(samples[2].getAttribute("data-markc-metric")!, /2\.160561/);
+    assert.equal(samples[2].parentElement?.getAttribute("fill-opacity"), "0");
+  }
+
+  const raw = new JSDOM(result.rawAssets["assets/charts/loss/loss.svg"], { contentType: "image/svg+xml" });
+  const exported = raw.window.document.documentElement;
+  assert.equal(exported.querySelector(".markc-line-samples"), null);
+  for (const svg of [...layouts, exported]) {
+    const lines = Array.from(svg.querySelectorAll('g[aria-label="line"] path'));
+    assert.deepEqual(lines.map(line => line.getAttribute("d")!.match(/[ML]/g)!.length), [3, 2]);
+    const labels = Array.from(svg.querySelectorAll('g[aria-label="text"] text'));
+    assert.deepEqual(labels.map(label => label.textContent?.trim().split(/\s+/)), [["train", "2.16"], ["valid", "2.27"]]);
+    const y = (label: Element) => Number(label.getAttribute("transform")?.match(/,([^,)]+)\)/)?.[1]);
+    assert.ok(y(labels[0]) - y(labels[1]) >= 15);
+  }
+});
+
+test("end labels fit long series names and report missing series data", async t => {
+  const cfg = await project(t);
+  const csv = path.join(cfg.rootDir, "data.csv");
+  const name = "validation on the held-out dataset";
+  await fs.writeFile(path.join(cfg.rootDir, "chart.md"),
+    '# Chart\n:::chart{id="lines" mark="line" endLabels="true" series="split" src="data.csv" x="x" y="y"}\n:::\n');
+  await fs.writeFile(csv, `x,y,split\n0,12,${name}\n60,2.27,${name}\n`);
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  const web = JSDOM.fragment(result.pages[0].html);
+  const raw = new JSDOM(result.rawAssets["assets/charts/chart/lines.svg"], { contentType: "image/svg+xml" });
+  for (const svg of [...web.querySelectorAll(".markc-plot-wrap > svg"), raw.window.document.documentElement]) {
+    const label = svg.querySelector('g[aria-label="text"] text')!;
+    assert.match(label.firstChild!.textContent!, /….*2\.27$/);
+    assert.equal(label.querySelector("title")?.textContent, `${name}  2.27`);
+  }
+
+  for (const data of ["x,y\n0,12\n", "x,y,split\n0,12,\n"]) {
+    await fs.writeFile(csv, data);
+    const invalid = await compileProject(cfg);
+    assert.match(invalid.errors[0]?.message ?? "", /row 2.*series name.*split/);
+  }
+});
+
+test("invalid GitHub repository settings produce a configuration diagnostic", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "chapter.md"), "# Chapter");
+  for (const githubRepo of ["https://example.com/owner/repo", JSON.parse("42")]) {
+    const result = await compileProject({ ...cfg, site: { githubRepo } });
+    assert.match(result.errors[0]?.message ?? "", /site\.githubRepo/);
+  }
+});

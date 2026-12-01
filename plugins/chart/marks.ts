@@ -124,7 +124,67 @@ function buildCalloutTextMarks(
   return out;
 }
 
+// Only the text positions move. The endpoints and paths keep their measured coordinates.
+const separateEndLabels: Plot.RenderFunction = (index, scales, values, dims, context, next) => {
+  const y = Array.from(values.y!);
+  const order = Array.from(index).sort((a, b) => y[a] - y[b]);
+  const top = dims.marginTop;
+  const bottom = dims.height - dims.marginBottom;
+  const gap = Math.min(16, (bottom - top) / Math.max(1, order.length - 1));
+  let lower = top;
+  for (const i of order) {
+    y[i] = Math.max(y[i], lower);
+    lower = y[i] + gap;
+  }
+  let upper = bottom;
+  for (const i of order.reverse()) {
+    y[i] = Math.min(y[i], upper);
+    upper = y[i] - gap;
+  }
+  return next!(index, scales, Object.assign({}, values, { y }), dims, context);
+};
+
+const labeledLineBuilder: ChartMarkBuilder = (spec, { palette, idxTitle, forStaticExport, marginRight = 92 }) => {
+  const groups = new Map<string | undefined, ChartRow[]>();
+  for (const row of spec.rows) {
+    if (!groups.has(row.series)) groups.set(row.series, []);
+    groups.get(row.series)!.push(row);
+  }
+
+  const xy = { x: "xVal", y: "yVal" };
+  const series = Array.from(groups.values());
+  const endpoints = series.map(rows => rows[rows.length - 1]);
+  const number = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 });
+  const marks = series.map((rows, i) => Plot.line(rows, {
+    ...xy, stroke: "series", strokeWidth: 1.9, strokeDasharray: i % 2 ? "5,3" : undefined,
+  }));
+  return {
+    height: 284,
+    xDefaults: { labelAnchor: "center", labelArrow: "none", tickSize: 3, tickPadding: 6 },
+    yDefaults: {
+      labelArrow: "none", tickSize: 0, tickPadding: 8, inset: 4,
+      ...(spec.yScale === "log" ? { base: 2 } : {}),
+    },
+    marks: [
+      ...marks,
+      Plot.dot(endpoints, { ...xy, r: 2.7, fill: "series" }),
+      Plot.text(endpoints, {
+        ...xy, text: (row: ChartRow) => `${row.series ?? ""}  ${number.format(row.yVal)}`.trim(),
+        fill: "series", textAnchor: "start", dx: 9, fontSize: 12, fontWeight: 600,
+        lineWidth: (marginRight - 16) / 12, textOverflow: "ellipsis-middle",
+        render: separateEndLabels,
+      }),
+      ...buildCalloutTextMarks(spec.rows, palette),
+      ...(forStaticExport ? [] : [Plot.dot(spec.rows, {
+        ...xy, r: 3, fill: "series", stroke: "series", fillOpacity: 0, strokeOpacity: 0,
+        pointerEvents: "all", title: idxTitle, className: "markc-line-samples",
+      })]),
+    ],
+  };
+};
+
 const lineBuilder: ChartMarkBuilder = (spec, ctx) => {
+  if (spec.endLabels) return labeledLineBuilder(spec, ctx);
   const { palette, hasSeries, idxTitle } = ctx;
   const marks: any[] = [];
   const dotRadius = spec.rows.length > 18 ? 3.8 : 5;

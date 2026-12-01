@@ -215,6 +215,12 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   const modelHtml = await fs.readFile(path.join(outDir, "web/model.html"), "utf8");
   const gemmHtml = await fs.readFile(path.join(outDir, "web/gemm.html"), "utf8");
   const faHtml = await fs.readFile(path.join(outDir, "web/flash-attn.html"), "utf8");
+  const indexList = await fs.readFile(path.join(outDir, "web/index.html"), "utf8");
+  for (const html of [indexList, modelHtml, gemmHtml, faHtml]) {
+    const headNav = html.match(/<nav class="markc-nav">[\s\S]*?<\/nav>/)![0];
+    assert.doesNotMatch(headNav, /href="(?:gemm|model|flash-attn)\.html"|markc-github-link/);
+  }
+  assert.match(indexList, /href="gemm\.html"/);
   assert.match(modelHtml, /class="markc-pager"/);
   assert.doesNotMatch(modelHtml, /rel="prev"/);
   assert.match(modelHtml, /href="gemm\.html" rel="next"/);
@@ -422,6 +428,7 @@ test("supports ::widget with compile-time validation, site config, index='first'
     site: {
       title: "My Book",
       brand: "My Brand",
+      githubRepo: "https://github.com/example/notes.git",
       favicon: "assets/favicon.svg",
       index: "first" as const,
       lang: "en",
@@ -446,6 +453,9 @@ test("supports ::widget with compile-time validation, site config, index='first'
   await renderStaticSite(outDir, result, cfg);
 
   const indexHtml = await fs.readFile(path.join(outDir, "web/index.html"), "utf8");
+  for (const html of [indexHtml, await fs.readFile(path.join(outDir, "web/intro.html"), "utf8")]) {
+    assert.match(html, /class="markc-icon-btn markc-github-link" href="https:\/\/github\.com\/example\/notes"/);
+  }
   assert.match(indexHtml, /<html lang="en">/);
   assert.match(indexHtml, /<title>Intro · My Book<\/title>/);
   assert.match(indexHtml, /<link rel="icon" type="image\/svg\+xml" href="assets\/favicon\.svg" \/>/);

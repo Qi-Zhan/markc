@@ -79,14 +79,17 @@ function buildMetricHtml(spec: ParsedChartSpec, row: ChartRow): string {
 export function renderPlotHtml(
   spec: ParsedChartSpec,
   forStaticExport: boolean,
+  width = 720,
 ): string {
   const palette = forStaticExport ? STATIC_PALETTE : WEB_PALETTE;
   const hasSeries = Boolean(spec.seriesCol);
   const idxTitle = (_d: ChartRow, i: number) => `__MARKC_IDX_${i}__`;
 
+  const compact = width < 500;
+  const marginRight = spec.endLabels ? (compact ? 84 : 92) : 44;
   const { marks: bodyMarks, xDefaults, yDefaults, height } = buildChartMarks(
     spec,
-    { palette, hasSeries, idxTitle },
+    { palette, hasSeries, idxTitle, forStaticExport, marginRight },
   );
 
   const marks: any[] = [];
@@ -165,16 +168,16 @@ export function renderPlotHtml(
 
   const rendered = Plot.plot({
     document: sharedDom.window.document,
-    width: 720,
-    height: height ?? 290,
+    width,
+    height: compact ? 224 : height ?? 290,
     marginTop: fxConfig ? 36 : 28,
-    marginRight: 44,
+    marginRight,
     marginBottom: xConfig.label ? 42 : 34,
-    marginLeft: 52,
+    marginLeft: spec.endLabels ? (compact ? 27 : 38) : 52,
     style: {
       background: forStaticExport ? "#ffffff" : "transparent",
       color: palette.fg,
-      fontFamily: forStaticExport
+      fontFamily: spec.endLabels ? "system-ui, sans-serif" : forStaticExport
         ? "JetBrains Mono, SFMono-Regular, Menlo, monospace"
         : "var(--font-mono)",
       fontSize: "11px",
@@ -185,9 +188,12 @@ export function renderPlotHtml(
     ...(hasSeries
       ? {
           color: {
-            legend: !forStaticExport,
+            legend: !forStaticExport && !spec.endLabels,
             ...(uniqueSeriesDomain ? { domain: uniqueSeriesDomain } : {}),
-            range: palette.seriesColors,
+            range: spec.endLabels
+              ? [forStaticExport ? "#286688" : "var(--plot-blue, #286688)",
+                 forStaticExport ? "#a45332" : "var(--plot-rust, #a45332)", ...palette.seriesColors.slice(2)]
+              : palette.seriesColors,
           },
         }
       : {}),
@@ -221,11 +227,11 @@ export function renderPlotHtml(
     // an SVG image, so include the same ordinal color mapping in native SVG.
     const svg = rendered as SVGSVGElement;
     svg.removeAttribute("xmlns"); // XMLSerializer supplies the namespace declaration.
-    if (uniqueSeriesDomain?.length) {
+    if (uniqueSeriesDomain?.length && !spec.endLabels) {
       const plotHeight = Number(svg.getAttribute("height"));
       const totalHeight = plotHeight + 18 * uniqueSeriesDomain.length + 8;
       svg.setAttribute("height", String(totalHeight));
-      svg.setAttribute("viewBox", `0 0 720 ${totalHeight}`);
+      svg.setAttribute("viewBox", `0 0 ${width} ${totalHeight}`);
       const legend = sharedDom.window.document.createElementNS(svg.namespaceURI, "g");
       legend.setAttribute("aria-label", "color legend");
       uniqueSeriesDomain.forEach((series, index) => {

@@ -147,6 +147,12 @@ export function chartPlugin(): DocPlugin {
         const xCol: string = attrs.x ?? (rawMark === "roofline" ? "ai" : "step");
         const yCol: string = attrs.y ?? "tflops";
         const seriesCol: string | undefined = attrs.series;
+        const endLabels = attrs.endLabels === "true";
+        if (endLabels && (rawMark !== "line" || !seriesCol)) {
+          ctx.reportError({ docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
+            message: `Chart "${id}" needs mark="line" and a series column for endLabels` });
+          continue;
+        }
         const facetCol: string | undefined = attrs.facet;
         const labelCol: string | undefined = attrs.label ?? "label";
         const annotateCol: string = attrs.annotate ?? "annotate";
@@ -162,6 +168,11 @@ export function chartPlugin(): DocPlugin {
         const parsedRows: ChartRow[] = [];
         for (let rIdx = 0; rIdx < csvRows.length; rIdx++) {
           const r = csvRows[rIdx];
+          if (endLabels && seriesCol && !r[seriesCol]) {
+            ctx.reportError({ docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
+              message: `Chart "${id}" row ${rIdx + 2} is missing a series name in "${seriesCol}"` });
+            continue;
+          }
           const yVal = Number(r[yCol]);
           if (!r[yCol]?.trim() || !Number.isFinite(yVal)) {
             ctx.reportError({
@@ -215,6 +226,7 @@ export function chartPlugin(): DocPlugin {
           xCol,
           yCol,
           seriesCol,
+          endLabels,
           facetCol,
           facetLabel: attrs.facetLabel,
           labelCol,
@@ -276,13 +288,15 @@ export function chartPlugin(): DocPlugin {
         if (!spec) return;
 
         const plotHtml = renderPlotHtml(spec, false);
+        const caption = spec.title ? `<figcaption>${escapeHtml(spec.title)}</figcaption>` : "";
+        const plot = `<div class="markc-plot-wrap">${plotHtml}</div>`;
+        const compactPlot = spec.endLabels
+          ? `<div class="markc-plot-wrap markc-plot-compact">${renderPlotHtml(spec, false, 360)}</div>`
+          : "";
         const lines = [
-          `<figure class="markc-widget" id="${escapeHtml(spec.id)}" data-widget-type="${escapeHtml(spec.mark)}" data-widget-id="${escapeHtml(spec.id)}">`,
-          `  <div class="markc-plot-wrap">${plotHtml}</div>`,
+          `<figure class="markc-widget${spec.endLabels ? " markc-line-figure" : ""}" id="${escapeHtml(spec.id)}" data-widget-type="${escapeHtml(spec.mark)}" data-widget-id="${escapeHtml(spec.id)}">`,
+          ...(spec.endLabels ? [caption, plot, compactPlot] : [plot, caption]),
         ];
-        if (spec.title) {
-          lines.push(`  <figcaption>${escapeHtml(spec.title)}</figcaption>`);
-        }
         lines.push(`</figure>`);
         parent.children[index] = {
           type: "html",

@@ -30,6 +30,7 @@ export interface ParsedChartSpec {
   xCol: string;
   yCol: string;
   seriesCol?: string;
+  endLabels?: boolean;
   facetCol?: string;
   facetLabel?: string;
   labelCol?: string;
@@ -61,6 +62,8 @@ export interface RenderPalette {
 export interface MarkBuildContext {
   palette: RenderPalette;
   hasSeries: boolean;
+  forStaticExport?: boolean;
+  marginRight?: number;
   /** Encodes each datum's row index so the SSR post-pass can stamp `data-markc-*` attributes. */
   idxTitle: (d: ChartRow, i: number) => string;
 }
