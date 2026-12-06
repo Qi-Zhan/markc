@@ -277,7 +277,7 @@ export function bibPlugin(): DocPlugin {
         const heading = resolveBibHeading(ctx);
         ast.children.push({
           type: "html",
-          value: `<section class="markc-references"><h2>${escapeHtml(heading)}</h2><ol>${itemsHtml}</ol></section>`,
+          value: `<section class="markc-references"><details class="markc-references-fold"><summary class="markc-references-summary"><span class="markc-fold-caret" aria-hidden="true"></span><span class="markc-references-title">${escapeHtml(heading)}</span><span class="markc-references-count">${ctx.citedBibKeys.length}</span></summary><ol>${itemsHtml}</ol></details></section>`,
         });
       }
     },

@@ -375,3 +375,68 @@ test("sync groups link HTML and SVG locally, with independent pointer, focus, an
   byId("query").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.equal(win.location.hash, "#target");
 });
+
+test("references collapse by default, reveal on cite/hash navigation, and expand for print", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-bib-fold-"));
+  await fs.writeFile(
+    path.join(dir, "refs.bib"),
+    [
+      "@article{alpha2024, title={Alpha Paper}, author={A. One}, year={2024}, url={https://example.com/a}}",
+      "@article{beta2025, title={Beta Paper}, author={B. Two}, year={2025}}",
+    ].join("\n"),
+  );
+  await fs.writeFile(
+    path.join(dir, "doc.md"),
+    ["---", "id: doc", "---", "# 标题", "见 :cite[alpha2024] 与 :cite[beta2025]。"].join("\n"),
+  );
+
+  const config = {
+    rootDir: dir,
+    site: { lang: "zh-CN" },
+    docs: ["doc.md"],
+    bib: "refs.bib",
+    plugins: defaultPlugins(),
+  };
+  const res = await compileProject(config);
+  assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
+  assert.match(res.rawMarkdown.doc, /## 参考文献/);
+  assert.doesNotMatch(res.rawMarkdown.doc, /<details/);
+
+  const out = path.join(dir, "dist");
+  await renderStaticSite(out, res, config);
+  const html = await fs.readFile(path.join(out, "web", "doc.html"), "utf8");
+  const bus = await fs.readFile(path.join(out, "web", "bus.js"), "utf8");
+  const css = await fs.readFile(path.join(out, "web", "theme.css"), "utf8");
+  assert.match(css, /@media print[\s\S]*\.markc-references-fold::details-content[\s\S]*content-visibility:\s*visible/);
+
+  const dom = new JSDOM(html, { url: "http://example.test/doc.html", runScripts: "outside-only" });
+  const win = dom.window;
+  const doc = win.document;
+  win.Element.prototype.scrollIntoView = () => {};
+  win.eval(bus);
+
+  const fold = doc.querySelector<HTMLDetailsElement>("details.markc-references-fold")!;
+  assert.ok(fold, "references should be wrapped in a collapsible <details>");
+  assert.equal(fold.open, false);
+  assert.equal(fold.querySelector(".markc-references-count")?.textContent, "2");
+
+  // Print events temporarily open collapsed references and restore them afterward
+  win.dispatchEvent(new win.Event("beforeprint"));
+  assert.equal(fold.open, true);
+  win.dispatchEvent(new win.Event("afterprint"));
+  assert.equal(fold.open, false);
+
+  // Clicking a citation expands references and flashes the target item
+  const cites = doc.querySelectorAll<HTMLAnchorElement>("a.markc-cite");
+  cites[0].dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  assert.equal(fold.open, true);
+  assert.equal(win.location.hash, "#bib-alpha2024");
+  assert.ok(doc.getElementById("bib-alpha2024")?.classList.contains("markc-flash"));
+
+  // Switching to another bibliography hash while already open still flashes the newly targeted item
+  win.history.replaceState(null, "", "/doc.html#bib-beta2025");
+  win.dispatchEvent(new win.HashChangeEvent("hashchange"));
+  assert.ok(doc.getElementById("bib-beta2025")?.classList.contains("markc-flash"));
+
+  await fs.rm(dir, { recursive: true, force: true });
+});

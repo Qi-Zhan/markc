@@ -350,13 +350,30 @@
       document.querySelector('[data-markc-symbol="' + CSS.escape(currentDocId + "#" + targetId) + '"]');
     if (!el) return;
     const revealed = revealElement(el);
-    if (revealed || el.classList.contains("line")) {
+    if (revealed || el.classList.contains("line") || el.id.startsWith("bib-")) {
       el.scrollIntoView({ behavior: "auto", block: "center" });
       flashElement(el);
     }
   }
   revealCurrentHash();
   window.addEventListener("hashchange", revealCurrentHash);
+
+  // Fallback for browsers without ::details-content print support: expand references for print, then restore
+  const printOpenedFolds = [];
+  window.addEventListener("beforeprint", () => {
+    printOpenedFolds.length = 0;
+    document.querySelectorAll("details.markc-references-fold").forEach((el) => {
+      if (!el.open) {
+        el.open = true;
+        printOpenedFolds.push(el);
+      }
+    });
+  });
+  window.addEventListener("afterprint", () => {
+    while (printOpenedFolds.length > 0) {
+      printOpenedFolds.pop().open = false;
+    }
+  });
 
   // Optional `?demo_hover=<id>` hook for automated visual verification
   const demoHover = new URLSearchParams(window.location.search).get("demo_hover");
