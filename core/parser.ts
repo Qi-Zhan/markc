@@ -1,5 +1,7 @@
 import katex from "katex";
 import { unified } from "unified";
+import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
+import remarkCjkStrikethrough from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -11,6 +13,9 @@ import remarkParse from "remark-parse";
 const mdParser = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  // Accept emphasis next to CJK punctuation in source while exporting ordinary GFM.
+  .use(remarkCjkFriendly)
+  .use(remarkCjkStrikethrough)
   .use(remarkMath)
   .use(remarkDirective);
 

@@ -112,6 +112,49 @@ function resolveSiteOptions(
  *
  * Strictly consumes Layer 1's `WebPageIR` (`html`, `symbols`, `widgets`).
  */
+function renderIndexListItems(pages: WebPageIR[]): string {
+  return pages
+    .map(
+      (p) =>
+        `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong></a></li>`,
+    )
+    .join("\n");
+}
+
+function renderIndexContent(pages: WebPageIR[]): string {
+  if (!pages.some((p) => p.group)) {
+    return `<ul class="markc-index-list">${renderIndexListItems(pages)}</ul>`;
+  }
+
+  const sections: Array<{ group?: WebPageIR["group"]; pages: WebPageIR[] }> = [];
+  for (const page of pages) {
+    const prev = sections[sections.length - 1];
+    const sameGroup =
+      prev !== undefined &&
+      prev.group?.title === page.group?.title &&
+      prev.group?.description === page.group?.description;
+    if (sameGroup) {
+      prev.pages.push(page);
+    } else {
+      sections.push({ group: page.group, pages: [page] });
+    }
+  }
+
+  return sections
+    .map(({ group, pages: groupPages }) => {
+      const listHtml = `<ul class="markc-index-list">${renderIndexListItems(groupPages)}</ul>`;
+      if (!group) return listHtml;
+      const descHtml = group.description
+        ? `\n        <p class="markc-index-group-desc">${escapeHtml(group.description)}</p>`
+        : "";
+      return `<section class="markc-index-group">
+        <h2 class="markc-index-group-title">${escapeHtml(group.title)}</h2>${descHtml}
+        ${listHtml}
+      </section>`;
+    })
+    .join("\n      ");
+}
+
 export async function renderStaticSite(
   outDir: string,
   result: CompileResult,
@@ -179,13 +222,7 @@ export async function renderStaticSite(
   }
 
   const navActions = renderNavActions(site);
-
-  const indexItems = result.pages
-    .map(
-      (p) =>
-        `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong></a></li>`,
-    )
-    .join("\n");
+  const indexContent = renderIndexContent(result.pages);
 
   const indexHtml = `<!doctype html>
 <html lang="${escapeHtml(site.lang)}">
@@ -208,7 +245,7 @@ export async function renderStaticSite(
   <main class="markc-shell is-single">
     <article class="markc-article">
       <h1>${escapeHtml(site.title)}</h1>
-      <ul class="markc-index-list">${indexItems}</ul>
+      ${indexContent}
     </article>
   </main>
   ${renderFooter(site.lang, "index")}

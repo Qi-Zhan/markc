@@ -64,6 +64,23 @@ export interface SiteConfig {
   lang?: string;
 }
 
+export interface DocGroup {
+  /** Group / part heading shown on the generated index page (e.g. "Part I · 基础篇"). */
+  title: string;
+  /** Optional short description shown under the group heading on the index page. */
+  description?: string;
+  /** Markdown inputs belonging to this group (file, file list, directory, or glob). */
+  docs: string | string[];
+}
+
+export type DocEntry = string | DocGroup;
+export type DocsInput = string | DocEntry[];
+
+export interface PageGroup {
+  title: string;
+  description?: string;
+}
+
 export interface MarkcConfig {
   /** Base directory for resolving relative paths in this config. */
   rootDir: string;
@@ -72,9 +89,10 @@ export interface MarkcConfig {
   /**
    * Markdown inputs (relative to rootDir or absolute).
    * Accepts individual `.md` files, directories (recursively scanned for `.md`),
-   * or glob patterns (e.g. `"docs/*.md"`, `"docs/**\/*.md"`).
+   * glob patterns (e.g. `"docs/*.md"`, `"docs/**\/*.md"`), or grouped sections
+   * (`{ title, description?, docs }[]`).
    */
-  docs: string | string[];
+  docs: DocsInput;
   /** Optional BibTeX bibliography file path. */
   bib?: string;
   /** Named source code repositories, e.g. { infra: "../ai-infra-from-zero-to-hero" }. */
@@ -161,6 +179,8 @@ export interface DocPlugin {
 export interface WebPageIR {
   docId: string;
   title: string;
+  /** Optional group / part metadata when declared via grouped `config.docs`. */
+  group?: PageGroup;
   frontmatter: Record<string, unknown>;
   html: string;
   /** Only the symbols actually referenced (or defined) on this page. */

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { compileProject, writeLayer1Outputs } from "../core/compiler.js";
+import { compileProject, flattenDocInputs, writeLayer1Outputs } from "../core/compiler.js";
 import { defaultPlugins } from "../plugins/index.js";
 import { renderStaticSite } from "../web/render-site.js";
 
@@ -662,6 +662,117 @@ test("supports :::fold container (incl. nested headings), ::code dedent, line :r
       (e) => e.plugin === "code-ref" && e.message.includes("Unclosed") && e.message.includes("core"),
     ),
   );
+
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+test("supports grouped docs (parts/volumes) while remaining backwards compatible with flat docs", async () => {
+  const { JSDOM } = await import("jsdom");
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-groups-"));
+
+  await fs.writeFile(
+    path.join(tmpDir, "preface.md"),
+    ["---", "id: preface", "title: 导言", "---", "# 导言"].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "ch1.md"),
+    ["---", "id: ch1", "title: 01. 基础一", "order: 2", "---", "# 基础一", "## 核心概念 {#core}"].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "ch2.md"),
+    ["---", "id: ch2", "title: 02. 基础二", "order: 1", "---", "# 基础二"].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tmpDir, "ch3.md"),
+    [
+      "---",
+      "id: ch3",
+      "title: 03. 进阶一",
+      "order: 1",
+      "---",
+      "# 进阶一",
+      "回顾 :ref[基础概念]{to=\"ch1#core\"}。",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const groupedDocs = [
+    "preface.md",
+    {
+      title: "Part I · 基础篇",
+      description: "Dense 全栈闭环",
+      docs: ["ch1.md", "ch2.md"],
+    },
+    {
+      title: "Part II · 进阶篇",
+      docs: ["ch3.md"],
+    },
+  ];
+
+  assert.deepEqual(flattenDocInputs(groupedDocs), ["preface.md", "ch1.md", "ch2.md", "ch3.md"]);
+
+  const groupedConfig = {
+    rootDir: tmpDir,
+    site: { title: "AI Infra" },
+    docs: groupedDocs,
+    plugins: defaultPlugins(),
+  };
+  const res = await compileProject(groupedConfig);
+  assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
+
+  // Within Part I, numeric `order` sorts ch2 (order 1) before ch1 (order 2),
+  // while Part II's ch3 (order 1) stays strictly inside Part II.
+  assert.deepEqual(
+    res.pages.map((p) => p.docId),
+    ["preface", "ch2", "ch1", "ch3"],
+  );
+  assert.equal(res.pages[0].group, undefined);
+  assert.deepEqual(res.pages[1].group, { title: "Part I · 基础篇", description: "Dense 全栈闭环" });
+  assert.deepEqual(res.pages[3].group, { title: "Part II · 进阶篇" });
+
+  const outDir = path.join(tmpDir, "dist");
+  await renderStaticSite(outDir, res, groupedConfig);
+  const indexHtml = await fs.readFile(path.join(outDir, "web", "index.html"), "utf8");
+  const indexDom = new JSDOM(indexHtml);
+  const groups = Array.from(indexDom.window.document.querySelectorAll("section.markc-index-group"));
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].querySelector(".markc-index-group-title")?.textContent, "Part I · 基础篇");
+  assert.equal(groups[0].querySelector(".markc-index-group-desc")?.textContent, "Dense 全栈闭环");
+  assert.equal(groups[0].querySelectorAll("ul.markc-index-list li").length, 2);
+  assert.equal(groups[1].querySelector(".markc-index-group-title")?.textContent, "Part II · 进阶篇");
+  assert.equal(groups[1].querySelector(".markc-index-group-desc"), null);
+
+  // Prev/next pager bridges across part boundaries cleanly
+  const ch1Html = await fs.readFile(path.join(outDir, "web", "ch1.html"), "utf8");
+  assert.match(ch1Html, /href="ch3\.html" rel="next"/);
+
+  // Default flat docs still render a single ungrouped index list with no group metadata
+  const flatConfig = {
+    rootDir: tmpDir,
+    site: { title: "Flat Docs" },
+    docs: ["ch1.md", "ch2.md"],
+    plugins: defaultPlugins(),
+  };
+  const flatRes = await compileProject(flatConfig);
+  assert.equal(flatRes.errors.length, 0, JSON.stringify(flatRes.errors));
+  assert.equal(flatRes.pages[0].group, undefined);
+  const flatOut = path.join(tmpDir, "dist-flat");
+  await renderStaticSite(flatOut, flatRes, flatConfig);
+  const flatIndex = await fs.readFile(path.join(flatOut, "web", "index.html"), "utf8");
+  assert.doesNotMatch(flatIndex, /markc-index-group/);
+  assert.match(flatIndex, /<ul class="markc-index-list">/);
+
+  // Invalid group config reports clear diagnostics
+  const badRes = await compileProject({
+    rootDir: tmpDir,
+    docs: [{ title: "   ", docs: ["ch1.md"] }, { title: "Empty", docs: [] }],
+    plugins: defaultPlugins(),
+  });
+  assert.ok(badRes.errors.some((e) => e.message.includes('missing a non-empty "title"')));
+  assert.ok(badRes.errors.some((e) => e.message.includes('Document group "Empty"')));
 
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

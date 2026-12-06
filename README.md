@@ -141,7 +141,7 @@ end for
 
 | 字段 | 必填 | 说明 |
 |---|:---:|---|
-| `docs` | 是 | Markdown 入口：单个路径、文件数组、目录路径或 glob 模式 |
+| `docs` | 是 | Markdown 入口：单个路径、文件数组、目录路径、glob 模式，或分卷/分组数组（`{ title, description?, docs }[]`，可与普通路径混用） |
 | `site` | 否 | 站点信息：`title`、`brand`、`favicon`、`githubRepo`、`index`（`"list"` \| `"first"`）、`lang`（默认 `"zh-CN"`） |
 | `repos` | 否 | 源码仓库别名映射，如 `{ infra: "../my-repo" }`，供 `::code[@infra/...]` 使用 |
 | `bib` | 否 | BibTeX 文件路径，供 `:cite[...]` 解析并在文末生成参考文献 |

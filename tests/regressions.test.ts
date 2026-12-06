@@ -4,6 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
+import rehypeStringify from "rehype-stringify";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import { unified } from "unified";
 
 import { compileProject, writeLayer1Outputs } from "../core/compiler.js";
 import { publishBuild } from "../core/output.js";
@@ -15,6 +20,34 @@ async function project(t: TestContext) {
   t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
   return { rootDir, docs: ".", plugins: defaultPlugins() };
 }
+
+test("CJK punctuation next to inline formatting renders in Web and portable GFM", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "cjk.md"), [
+    "# CJK", "", "## この**「見出し」**です", "", ":::insight[编译器]",
+    "循环的**补偿融合（compensation）**技术。", ":::", "",
+    "把*「新法」*和~~旧法（legacy）~~作比较。", "",
+    "| 名称 |", "| --- |", "| 앞~~(예전)~~뒤 |", "",
+    "`**（代码）**`，字面\\*\\*（星号）\\*\\*，a**(x)**b。",
+  ].join("\n"));
+
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  const gfm = unified().use(remarkParse).use(remarkGfm).use(remarkRehype).use(rehypeStringify);
+  const exported = await gfm.process(result.rawMarkdown.cjk);
+  for (const html of [result.pages[0].html, String(exported)]) {
+    const doc = JSDOM.fragment(html);
+    const body = doc.querySelector("aside p, blockquote p:last-child");
+    assert.equal(body?.querySelector("strong")?.textContent, "补偿融合（compensation）");
+    assert.equal(body?.textContent, "循环的补偿融合（compensation）技术。");
+    assert.equal(doc.querySelector("h2 strong")?.textContent, "「見出し」");
+    assert.equal(doc.querySelector("td del")?.textContent, "(예전)");
+    assert.equal(doc.querySelector("em")?.textContent, "「新法」");
+    assert.equal(doc.querySelector("del")?.textContent, "旧法（legacy）");
+    assert.equal(doc.querySelector("code")?.textContent, "**（代码）**");
+    assert.ok(doc.textContent?.includes("字面**（星号）**，a**(x)**b。"));
+  }
+});
 
 test("chapter links and definitions resolve source-relative paths, output names, and anchors", async t => {
   const cfg = await project(t);
@@ -317,6 +350,23 @@ test("sync groups link HTML and SVG locally, with independent pointer, focus, an
   byId("word").blur();
   assert.deepEqual(active(), ["other"]); // pointer stayed on the other figure
   move("pointerout", byId("other"));
+
+  const attention = byId("attention");
+  const query = byId("query");
+  const key = byId("key");
+  move("pointerover", query);
+  move("pointerout", query, attention);
+  assert.ok(active().includes("only-query"), "keep Q while crossing its parent's background");
+  move("pointerover", key);
+  assert.deepEqual(active(), ["word", "query", "key"], "switch to the next peer on entry");
+  move("pointerout", key, attention);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual(active(), ["attention"], "staying on the background selects the parent");
+
+  move("pointerout", attention, attention.closest("svg"));
+  assert.deepEqual(active(), ["attention"], "keep the parent briefly in an unmarked gap");
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual(active(), []);
 
   byId("query").dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
   assert.equal(win.location.hash, "#target");

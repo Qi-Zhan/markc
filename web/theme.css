@@ -659,7 +659,7 @@ body[data-toc-collapsed="true"] .markc-toc {
 }
 
 .markc-article a[data-footnote-ref] {
-  margin-inline-start: 0.18em;
+  margin-inline-start: 0.08em;
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
@@ -703,10 +703,11 @@ body[data-toc-collapsed="true"] .markc-toc {
 
 .markc-cite {
   font-family: var(--font-mono);
-  font-size: 0.82em;
-  vertical-align: 0.18em;
-  margin: 0 1px;
-  padding: 0 2px;
+  font-size: 0.72em;
+  line-height: 0;
+  vertical-align: 0.34em;
+  margin: 0;
+  padding: 0 1px;
   border-bottom: none;
 }
 
@@ -1189,6 +1190,15 @@ rect.markc-plot-mark:hover {
   cursor: pointer;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  [data-markc-sync],
+  svg g[data-markc-sync] > :nth-child(1 of rect, circle, ellipse, polygon, path, line, polyline) {
+    transition-property: opacity, background-color, outline-color, stroke, stroke-width, stroke-opacity, fill;
+    transition-duration: 180ms;
+    transition-timing-function: ease-out;
+  }
+}
+
 /* Linked parts keep their layout in both HTML and inline SVG. */
 .markc-sync-active:not(svg *),
 svg :is(a, image, use).markc-sync-active,
@@ -1271,28 +1281,50 @@ svg .markc-sync-active:is(text, tspan) {
 }
 
 /* ─── Unified HoverCard ─── */
+@keyframes markc-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .markc-hover-card {
   position: absolute;
   z-index: 1000;
   max-width: min(380px, calc(100vw - 24px));
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-elevated) 96%, var(--bg));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--fg) 11%, transparent);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   padding: 13px 16px;
   font-size: 13.25px;
   line-height: 1.6;
+  animation: markc-card-in 0.12s ease-out;
 }
 
 .markc-hover-card.is-footnote {
-  max-width: min(292px, calc(100vw - 24px));
-  padding: 8px 11px;
-  border-color: var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-subtle);
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 9px 13px;
+  border-radius: 8px;
+  box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.14), 0 2px 8px -2px rgba(15, 23, 42, 0.06);
   color: var(--fg-secondary);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 12.75px;
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+
+[data-theme="dark"] .markc-hover-card {
+  border-color: var(--border-strong);
+}
+
+[data-theme="dark"] .markc-hover-card.is-footnote {
+  box-shadow: 0 14px 36px -4px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
 .markc-hover-card.is-footnote > :first-child { margin-block-start: 0; }
@@ -1437,6 +1469,35 @@ svg .markc-sync-active:is(text, tspan) {
 }
 
 /* ─── Index Page ─── */
+.markc-index-group {
+  margin-top: 36px;
+}
+
+.markc-index-group:first-of-type {
+  margin-top: 28px;
+}
+
+.markc-article h2.markc-index-group-title {
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+}
+
+.markc-index-group-desc {
+  margin: 0 0 14px;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.markc-index-group .markc-index-list {
+  margin-top: 12px;
+}
+
 .markc-index-list {
   list-style: none;
   padding: 0;

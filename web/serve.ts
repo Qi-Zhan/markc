@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { watch } from "chokidar";
 import { lookup } from "mrmime";
 
+import { flattenDocInputs } from "../core/compiler.js";
 import { excludedOutputs } from "../core/output.js";
 import type { MarkcConfig } from "../core/types.js";
 
@@ -55,7 +56,7 @@ async function sendFile(root: string, pathname: string, res: ServerResponse, ver
 
 function watchInputs(config: MarkcConfig, outDir: string, changed: () => void) {
   const absolute = (name: string) => path.resolve(config.rootDir, name);
-  const docPaths = [config.docs].flat().map(absolute);
+  const docPaths = flattenDocInputs(config.docs).map(absolute);
   const roots: string[] = [];
   const patterns: string[] = [];
   const entries: string[] = [];
@@ -117,6 +118,7 @@ export async function serve(
   const clients = new Set<ServerResponse>();
   let version = randomUUID();
   let ready = false;
+  let running: Promise<void> | undefined;
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -143,18 +145,30 @@ export async function serve(
         .end("Waiting for a successful markc build. See the terminal." + reloadScript(version));
       return;
     }
-    try {
-      await sendFile(webDir, pathname, res, version);
-    } catch (error) {
-      if (res.destroyed || res.headersSent) return;
-      const code = (error as NodeJS.ErrnoException).code;
-      res.writeHead(code === "ENOENT" || code === "ENOTDIR" ? 404 : 500).end();
+    while (!res.destroyed) {
+      const readVersion = version;
+      const buildAtOpen = running;
+      try {
+        await sendFile(webDir, pathname, res, readVersion);
+        return;
+      } catch (error) {
+        if (res.destroyed || res.headersSent) return;
+        const code = (error as NodeJS.ErrnoException).code;
+        const missing = code === "ENOENT" || code === "ENOTDIR";
+        const build = running ?? buildAtOpen;
+        // A read can land between moving the old web directory and installing the new one.
+        if (missing && (build || readVersion !== version)) {
+          await build;
+          continue;
+        }
+        res.writeHead(missing ? 404 : 500).end();
+        return;
+      }
     }
   });
 
   // Coalesce editor save bursts, and queue another pass if a save overlaps a build.
   let dirty = false;
-  let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopping = false;
   async function rebuild() {

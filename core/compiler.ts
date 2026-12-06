@@ -20,8 +20,12 @@ import type {
   CompileError,
   CompileResult,
   DocContext,
+  DocEntry,
+  DocGroup,
   DocPlugin,
+  DocsInput,
   MarkcConfig,
+  PageGroup,
   ProjectContext,
   WebPageIR,
   XrefManifest,
@@ -56,95 +60,182 @@ async function collectMarkdownFiles(dirPath: string, outputs: string[]): Promise
   return files;
 }
 
+function isDocGroup(entry: unknown): entry is DocGroup {
+  return typeof entry === "object" && entry !== null && !Array.isArray(entry);
+}
+
+/** Extracts all string document patterns/paths from flat or grouped `config.docs`. */
+export function flattenDocInputs(docsInput: DocsInput): string[] {
+  const entries: DocEntry[] = Array.isArray(docsInput) ? docsInput : [docsInput];
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (typeof entry === "string") {
+      out.push(entry);
+    } else if (isDocGroup(entry)) {
+      const nested = Array.isArray(entry.docs) ? entry.docs : [entry.docs];
+      for (const item of nested) {
+        if (typeof item === "string") out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+interface ResolvedDocFile {
+  filePath: string;
+  groupIndex: number;
+  group?: PageGroup;
+}
+
 /**
- * Expands `config.docs` (files, directories, or glob patterns) into a
- * deduplicated list of absolute Markdown file paths.
+ * Expands `config.docs` (files, directories, glob patterns, or grouped sections)
+ * into a deduplicated list of absolute Markdown file paths with optional group metadata.
  */
 async function resolveDocFiles(
   rootDir: string,
-  docsInput: string | string[],
+  docsInput: DocsInput,
   outputs: string[],
   reportError: (err: CompileError) => void,
-): Promise<string[]> {
-  const entries = Array.isArray(docsInput) ? docsInput : [docsInput];
+): Promise<ResolvedDocFile[]> {
+  const topEntries: DocEntry[] = Array.isArray(docsInput) ? docsInput : [docsInput];
   const seen = new Set<string>();
-  const resolved: string[] = [];
+  const resolved: ResolvedDocFile[] = [];
 
-  const addFile = (absPath: string) => {
+  const addFile = (absPath: string, groupIndex: number, group?: PageGroup) => {
     const normalized = path.normalize(absPath);
     if (!seen.has(normalized)) {
       seen.add(normalized);
-      resolved.push(normalized);
+      resolved.push({ filePath: normalized, groupIndex, group });
     }
   };
 
-  for (const entry of entries) {
-    if (GLOB_MAGIC_RE.test(entry)) {
-      const matches: string[] = [];
-      const exclude = (relativePath: string) => {
-        const abs = path.resolve(rootDir, relativePath);
-        return outputs.some(dir => abs === dir || abs.startsWith(dir + path.sep))
-          || relativePath.split(path.sep).some(part => IGNORED_DIRS.has(part));
-      };
-      for await (const rel of fs.glob(entry, { cwd: rootDir, exclude })) {
-        const abs = path.resolve(rootDir, rel);
-        try {
-          const stat = await fs.stat(abs);
-          if (stat.isFile()) {
-            matches.push(abs);
+  const expandPatterns = async (
+    patterns: string[],
+    groupIndex: number,
+    group?: PageGroup,
+  ) => {
+    for (const entry of patterns) {
+      if (GLOB_MAGIC_RE.test(entry)) {
+        const matches: string[] = [];
+        const exclude = (relativePath: string) => {
+          const abs = path.resolve(rootDir, relativePath);
+          return outputs.some(dir => abs === dir || abs.startsWith(dir + path.sep))
+            || relativePath.split(path.sep).some(part => IGNORED_DIRS.has(part));
+        };
+        for await (const rel of fs.glob(entry, { cwd: rootDir, exclude })) {
+          const abs = path.resolve(rootDir, rel);
+          try {
+            const stat = await fs.stat(abs);
+            if (stat.isFile()) {
+              matches.push(abs);
+            }
+          } catch {
+            // Ignore disappeared match
           }
-        } catch {
-          // Ignore disappeared match
         }
+        matches.sort(naturalCompare);
+        if (matches.length === 0) {
+          reportError({
+            docId: entry,
+            plugin: "compiler",
+            message: `Glob pattern "${entry}" matched no files under ${rootDir}`,
+          });
+        }
+        for (const file of matches) {
+          addFile(file, groupIndex, group);
+        }
+        continue;
       }
-      matches.sort(naturalCompare);
-      if (matches.length === 0) {
+
+      const abs = path.resolve(rootDir, entry);
+      let stat;
+      try {
+        stat = await fs.stat(abs);
+      } catch {
         reportError({
           docId: entry,
           plugin: "compiler",
-          message: `Glob pattern "${entry}" matched no files under ${rootDir}`,
+          message: `Document path not found: "${entry}"`,
+        });
+        continue;
+      }
+
+      if (stat.isDirectory()) {
+        const files = await collectMarkdownFiles(abs, outputs);
+        if (files.length === 0) {
+          reportError({
+            docId: entry,
+            plugin: "compiler",
+            message: `Directory "${entry}" contains no .md files`,
+          });
+        }
+        for (const file of files) {
+          addFile(file, groupIndex, group);
+        }
+      } else if (stat.isFile()) {
+        addFile(abs, groupIndex, group);
+      } else {
+        reportError({
+          docId: entry,
+          plugin: "compiler",
+          message: `Unsupported document entry (not a file or directory): "${entry}"`,
         });
       }
-      for (const file of matches) {
-        addFile(file);
+    }
+  };
+
+  let currentGroupIndex = 0;
+  let inUngroupedRun = false;
+
+  for (const entry of topEntries) {
+    if (typeof entry === "string") {
+      if (!inUngroupedRun && resolved.length > 0) {
+        currentGroupIndex += 1;
       }
+      inUngroupedRun = true;
+      await expandPatterns([entry], currentGroupIndex);
       continue;
     }
 
-    const abs = path.resolve(rootDir, entry);
-    let stat;
-    try {
-      stat = await fs.stat(abs);
-    } catch {
+    if (!isDocGroup(entry)) {
       reportError({
-        docId: entry,
+        docId: "compiler",
         plugin: "compiler",
-        message: `Document path not found: "${entry}"`,
+        message: `Invalid docs entry: expected a file path string or { title, docs } group`,
       });
       continue;
     }
 
-    if (stat.isDirectory()) {
-      const files = await collectMarkdownFiles(abs, outputs);
-      if (files.length === 0) {
-        reportError({
-          docId: entry,
-          plugin: "compiler",
-          message: `Directory "${entry}" contains no .md files`,
-        });
-      }
-      for (const file of files) {
-        addFile(file);
-      }
-    } else if (stat.isFile()) {
-      addFile(abs);
-    } else {
+    const title = typeof entry.title === "string" ? entry.title.trim() : "";
+    if (!title) {
       reportError({
-        docId: entry,
+        docId: "compiler",
         plugin: "compiler",
-        message: `Unsupported document entry (not a file or directory): "${entry}"`,
+        message: `Document group is missing a non-empty "title"`,
       });
+      continue;
     }
+    const description =
+      typeof entry.description === "string" && entry.description.trim().length > 0
+        ? entry.description.trim()
+        : undefined;
+    const nestedRaw = Array.isArray(entry.docs) ? entry.docs : [entry.docs];
+    const nestedPatterns = nestedRaw.filter((d): d is string => typeof d === "string" && d.trim().length > 0);
+    if (nestedPatterns.length === 0 || nestedPatterns.length !== nestedRaw.length) {
+      reportError({
+        docId: "compiler",
+        plugin: "compiler",
+        message: `Document group "${title}" must provide a non-empty string or string[] in "docs"`,
+      });
+      continue;
+    }
+
+    if (inUngroupedRun || resolved.length > 0) {
+      currentGroupIndex += 1;
+    }
+    inUngroupedRun = false;
+    const group: PageGroup = description ? { title, description } : { title };
+    await expandPatterns(nestedPatterns, currentGroupIndex, group);
   }
 
   return resolved;
@@ -183,6 +274,8 @@ const webHtmlCompiler = unified()
 interface LoadedDoc {
   ctx: DocContext;
   ast: any;
+  groupIndex: number;
+  group?: PageGroup;
 }
 
 /** Collects all directive names explicitly claimed by registered plugins. */
@@ -269,7 +362,7 @@ export async function compileProject(
   const loadedDocs: LoadedDoc[] = [];
   const seenDocIds = new Set<string>();
 
-  for (const filePath of docFiles) {
+  for (const { filePath, groupIndex, group } of docFiles) {
     const docEntry = path.relative(config.rootDir, filePath) || filePath;
     const rawFile = await fs.readFile(filePath, "utf8");
     const parsed = matter(rawFile);
@@ -331,11 +424,14 @@ export async function compileProject(
       }
     }
 
-    loadedDocs.push({ ctx: docCtx, ast });
+    loadedDocs.push({ ctx: docCtx, ast, groupIndex, group });
   }
 
-  // Honor optional numeric frontmatter `order` while keeping input order stable
+  // Honor group boundaries first, then optional numeric frontmatter `order` while keeping input order stable
   loadedDocs.sort((a, b) => {
+    if (a.groupIndex !== b.groupIndex) {
+      return a.groupIndex - b.groupIndex;
+    }
     const orderA =
       typeof a.ctx.frontmatter.order === "number"
         ? a.ctx.frontmatter.order
@@ -350,7 +446,7 @@ export async function compileProject(
   // Phase 2: Multi-file Linker / Reference Resolution
   const documents = new Map(loadedDocs.map(({ ctx }) => [ctx.filePath, ctx.docId]));
   const fragments = new Map<string, Array<{ id: string; source: string; line?: number }>>();
-  for (const { ctx, ast } of loadedDocs) {
+  for (const { ctx, ast, group } of loadedDocs) {
     await resolveDocumentLinks(ctx, ast, documents, (target, id, line) => {
       const checks = fragments.get(target) ?? [];
       checks.push({ id, source: ctx.docId, line });
@@ -404,7 +500,7 @@ export async function compileProject(
   const rawMarkdown: Record<string, string> = {};
   const rawAssets: Record<string, string> = {};
 
-  for (const { ctx, ast } of loadedDocs) {
+  for (const { ctx, ast, group } of loadedDocs) {
     for (const p of ctx.webOnlyAssets) {
       webOnlyAssets.add(p);
     }
@@ -436,6 +532,7 @@ export async function compileProject(
     pages.push({
       docId: ctx.docId,
       title: ctx.title,
+      ...(group ? { group } : {}),
       frontmatter: ctx.frontmatter,
       html,
       symbols: symbols.pick(ctx.referencedSymbols),

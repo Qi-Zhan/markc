@@ -9,13 +9,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const bin = fileURLToPath(new URL("../bin/markc.mjs", import.meta.url));
+const pauseWebSwap = new URL("./fixtures/pause-web-swap.mjs", import.meta.url).href;
 
-async function until(check: () => boolean | Promise<boolean>) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (await check()) return;
+async function until(
+  check: () => boolean | Promise<boolean>,
+  { timeoutMs = 10_000, timeoutMessage }: { timeoutMs?: number; timeoutMessage?: () => string } = {},
+) {
+  const deadline = performance.now() + timeoutMs;
+  while (!(await check())) {
+    if (performance.now() >= deadline) throw new Error(timeoutMessage?.() ?? "Timed out waiting for the preview");
     await delay(50);
   }
-  throw new Error("Timed out waiting for the preview");
 }
 
 test("serve publishes, reloads referenced sources, and recovers from a broken edit", async t => {
@@ -31,7 +35,8 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
   await fs.writeFile(path.join(book, "preview.json"), JSON.stringify({
     docs: "*.md", repos: { src: "../src" }, outDir: "output",
   }));
-  const proc = spawn(process.execPath, [bin, "serve", "preview.json", "--port", "0"], { cwd: book });
+  const started = performance.now();
+  const proc = spawn(process.execPath, ["--import", pauseWebSwap, bin, "serve", "preview.json", "--port", "0"], { cwd: book });
   const exited = once(proc, "exit");
   let stdout = "", stderr = "";
   proc.stdout.on("data", chunk => { stdout += chunk; });
@@ -44,9 +49,20 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
+  const startupDetails = () => [
+    `elapsed=${Math.round(performance.now() - started)}ms, exit=${proc.exitCode}, signal=${proc.signalCode}`,
+    `stdout: ${stdout.trimEnd() || "(empty)"}`,
+    `stderr: ${stderr.trimEnd() || "(empty)"}`,
+  ].join("\n");
   await until(() => {
-    if (proc.exitCode !== null) throw new Error(stderr);
+    if (proc.exitCode !== null || proc.signalCode !== null) {
+      throw new Error(`Preview exited before reporting its URL\n${startupDetails()}`);
+    }
     return stdout.includes("Preview:");
+  }, {
+    // The URL is announced after the cold CLI load and first complete build.
+    timeoutMs: 30_000,
+    timeoutMessage: () => `Timed out waiting for the preview URL\n${startupDetails()}`,
   });
   const base = stdout.match(/Preview: (http:\/\/127\.0\.0\.1:\d+\/)/)![1];
   async function page() {

@@ -85,7 +85,7 @@
 
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
-    const gap = isFootnote ? 6 : 8;
+    const gap = 8;
     const showAbove = (isFootnote && spaceAbove >= cardH + gap)
       || (spaceBelow < cardH && spaceAbove > spaceBelow);
     let top = window.scrollY + (showAbove ? rect.top - cardH - gap : rect.bottom + gap);
@@ -96,7 +96,10 @@
 
     const minLeft = window.scrollX + 12;
     const maxLeft = Math.max(minLeft, window.scrollX + window.innerWidth - cardW - 12);
-    const left = Math.max(minLeft, Math.min(window.scrollX + rect.left, maxLeft));
+    const idealLeft = isFootnote
+      ? window.scrollX + rect.left + rect.width / 2 - Math.min(cardW / 2, 48)
+      : window.scrollX + rect.left;
+    const left = Math.max(minLeft, Math.min(idealLeft, maxLeft));
 
     card.style.top = top + "px";
     card.style.left = left + "px";
@@ -209,11 +212,15 @@
     return el.getAttribute("data-markc-sync").match(/\S+/g) || [];
   }
 
+  const SYNC_GAP_MS = 100;
   let hoveredMember = null;
   let focusedMember = null;
   let syncSource = null;
   let syncPeers = [];
+  let gapTimer = null;
   function updateSync(source) {
+    clearTimeout(gapTimer);
+    gapTimer = null;
     if (source === syncSource) return;
     syncSource = source;
     for (const peer of syncPeers) peer.classList.remove("markc-sync-active", "markc-sync-muted");
@@ -238,14 +245,19 @@
     }
   }
 
-  document.addEventListener("pointerover", event => {
-    hoveredMember = syncMember(event.target);
+  function syncPointer(target) {
+    hoveredMember = syncMember(target);
+    // Keep the current match while crossing a narrow gap or the background of a shared group.
+    if (syncSource && hoveredMember !== syncSource && target instanceof Element
+        && (!hoveredMember || hoveredMember.contains(syncSource)) && syncScope(target) === syncScope(syncSource)) {
+      gapTimer ??= setTimeout(() => updateSync(hoveredMember || focusedMember), SYNC_GAP_MS);
+      return;
+    }
     updateSync(hoveredMember || focusedMember);
-  });
-  document.addEventListener("pointerout", event => {
-    hoveredMember = syncMember(event.relatedTarget);
-    updateSync(hoveredMember || focusedMember);
-  });
+  }
+
+  document.addEventListener("pointerover", event => syncPointer(event.target));
+  document.addEventListener("pointerout", event => syncPointer(event.relatedTarget));
   document.addEventListener("focusin", event => {
     focusedMember = event.target.matches(":focus-visible") ? syncMember(event.target) : null;
     updateSync(focusedMember || hoveredMember);
