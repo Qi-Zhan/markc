@@ -83,7 +83,6 @@ export function flattenDocInputs(docsInput: DocsInput): string[] {
 
 interface ResolvedDocFile {
   filePath: string;
-  groupIndex: number;
   group?: PageGroup;
 }
 
@@ -101,17 +100,16 @@ async function resolveDocFiles(
   const seen = new Set<string>();
   const resolved: ResolvedDocFile[] = [];
 
-  const addFile = (absPath: string, groupIndex: number, group?: PageGroup) => {
+  const addFile = (absPath: string, group?: PageGroup) => {
     const normalized = path.normalize(absPath);
     if (!seen.has(normalized)) {
       seen.add(normalized);
-      resolved.push({ filePath: normalized, groupIndex, group });
+      resolved.push({ filePath: normalized, group });
     }
   };
 
   const expandPatterns = async (
     patterns: string[],
-    groupIndex: number,
     group?: PageGroup,
   ) => {
     for (const entry of patterns) {
@@ -142,7 +140,7 @@ async function resolveDocFiles(
           });
         }
         for (const file of matches) {
-          addFile(file, groupIndex, group);
+          addFile(file, group);
         }
         continue;
       }
@@ -170,10 +168,10 @@ async function resolveDocFiles(
           });
         }
         for (const file of files) {
-          addFile(file, groupIndex, group);
+          addFile(file, group);
         }
       } else if (stat.isFile()) {
-        addFile(abs, groupIndex, group);
+        addFile(abs, group);
       } else {
         reportError({
           docId: entry,
@@ -184,16 +182,9 @@ async function resolveDocFiles(
     }
   };
 
-  let currentGroupIndex = 0;
-  let inUngroupedRun = false;
-
   for (const entry of topEntries) {
     if (typeof entry === "string") {
-      if (!inUngroupedRun && resolved.length > 0) {
-        currentGroupIndex += 1;
-      }
-      inUngroupedRun = true;
-      await expandPatterns([entry], currentGroupIndex);
+      await expandPatterns([entry]);
       continue;
     }
 
@@ -230,12 +221,8 @@ async function resolveDocFiles(
       continue;
     }
 
-    if (inUngroupedRun || resolved.length > 0) {
-      currentGroupIndex += 1;
-    }
-    inUngroupedRun = false;
     const group: PageGroup = description ? { title, description } : { title };
-    await expandPatterns(nestedPatterns, currentGroupIndex, group);
+    await expandPatterns(nestedPatterns, group);
   }
 
   return resolved;
@@ -274,7 +261,6 @@ const webHtmlCompiler = unified()
 interface LoadedDoc {
   ctx: DocContext;
   ast: any;
-  groupIndex: number;
   group?: PageGroup;
 }
 
@@ -362,7 +348,7 @@ export async function compileProject(
   const loadedDocs: LoadedDoc[] = [];
   const seenDocIds = new Set<string>();
 
-  for (const { filePath, groupIndex, group } of docFiles) {
+  for (const { filePath, group } of docFiles) {
     const docEntry = path.relative(config.rootDir, filePath) || filePath;
     const rawFile = await fs.readFile(filePath, "utf8");
     const parsed = matter(rawFile);
@@ -424,24 +410,8 @@ export async function compileProject(
       }
     }
 
-    loadedDocs.push({ ctx: docCtx, ast, groupIndex, group });
+    loadedDocs.push({ ctx: docCtx, ast, group });
   }
-
-  // Honor group boundaries first, then optional numeric frontmatter `order` while keeping input order stable
-  loadedDocs.sort((a, b) => {
-    if (a.groupIndex !== b.groupIndex) {
-      return a.groupIndex - b.groupIndex;
-    }
-    const orderA =
-      typeof a.ctx.frontmatter.order === "number"
-        ? a.ctx.frontmatter.order
-        : Number.POSITIVE_INFINITY;
-    const orderB =
-      typeof b.ctx.frontmatter.order === "number"
-        ? b.ctx.frontmatter.order
-        : Number.POSITIVE_INFINITY;
-    return orderA - orderB;
-  });
 
   // Phase 2: Multi-file Linker / Reference Resolution
   const documents = new Map(loadedDocs.map(({ ctx }) => [ctx.filePath, ctx.docId]));

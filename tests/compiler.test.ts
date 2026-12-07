@@ -80,7 +80,6 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
       "---",
       "id: model",
       "title: Model",
-      "order: 1",
       "---",
       "# Model",
       "## KV Cache {#kv-cache}",
@@ -96,7 +95,6 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
       "---",
       "id: gemm",
       "title: GEMM",
-      "order: 2",
       "---",
       "# GEMM",
       ":::chart{id=\"gemm-steps\" mark=\"line\" src=\"data/steps.csv\" x=\"step\" y=\"tflops\" baseline=\"243.2\" baselineLabel=\"cuBLAS\" fallback=\"assets/steps.png\" title=\"GEMM Performance\"}",
@@ -116,7 +114,6 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
       "---",
       "id: flash-attn",
       "title: FlashAttention",
-      "order: 3",
       "---",
       "# FlashAttention",
       "## Online Softmax 与 $L_i$ 更新 {#online-softmax}",
@@ -321,7 +318,7 @@ test("handles nested callouts in Raw Markdown and rejects reserved docIds", asyn
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
-test("discovers directories and globs, deduplicates, honors frontmatter order, and auto-links across files", async () => {
+test("discovers directories and globs, deduplicates, preserves config/natural order, and auto-links across files", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-dir-"));
   await fs.mkdir(path.join(tmpDir, "docs", "nested"), { recursive: true });
   await fs.mkdir(path.join(tmpDir, "docs", ".hidden"), { recursive: true });
@@ -331,7 +328,6 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
     [
       "---",
       "id: second",
-      "order: 2",
       "---",
       "# Second {#sec-two}",
       "See :ref[first#sec-one] and :ref[third#sec-three].",
@@ -343,7 +339,6 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
     [
       "---",
       "id: first",
-      "order: 1",
       "---",
       "# First {#sec-one}",
       "Backlink to :ref[second#sec-two].",
@@ -355,7 +350,6 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
     [
       "---",
       "id: third",
-      "order: 0",
       "---",
       "# Third {#sec-three}",
     ].join("\n"),
@@ -372,7 +366,7 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
   assert.equal(dirRes.errors.length, 0, JSON.stringify(dirRes.errors));
   assert.deepEqual(
     dirRes.pages.map((p) => p.docId),
-    ["third", "first", "second"],
+    ["first", "second", "third"],
   );
   const secondPage = dirRes.pages.find((p) => p.docId === "second")!;
   assert.ok(secondPage.symbols["first#sec-one"]);
@@ -383,11 +377,14 @@ test("discovers directories and globs, deduplicates, honors frontmatter order, a
 
   const globRes = await compileProject({
     rootDir: tmpDir,
-    docs: ["docs/01-first.md", "docs/**/*.md"],
+    docs: ["docs/02-second.md", "docs/**/*.md"],
     plugins: defaultPlugins(),
   });
   assert.equal(globRes.errors.length, 0, JSON.stringify(globRes.errors));
-  assert.equal(globRes.pages.length, 3);
+  assert.deepEqual(
+    globRes.pages.map((p) => p.docId),
+    ["second", "first", "third"],
+  );
 
   const missingRes = await compileProject({
     rootDir: tmpDir,
@@ -413,7 +410,6 @@ test("supports ::widget with compile-time validation, site config, index='first'
       "---",
       "id: intro",
       "title: Intro",
-      "order: 0",
       "---",
       "# Intro",
       ":::algorithm{id=\"alg-1\" title=\"Alg\"}",
@@ -723,11 +719,10 @@ test("supports grouped docs (parts/volumes) while remaining backwards compatible
   const res = await compileProject(groupedConfig);
   assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
 
-  // Within Part I, numeric `order` sorts ch2 (order 1) before ch1 (order 2),
-  // while Part II's ch3 (order 1) stays strictly inside Part II.
+  // Config array order is the single source of truth (ignores frontmatter `order`).
   assert.deepEqual(
     res.pages.map((p) => p.docId),
-    ["preface", "ch2", "ch1", "ch3"],
+    ["preface", "ch1", "ch2", "ch3"],
   );
   assert.equal(res.pages[0].group, undefined);
   assert.deepEqual(res.pages[1].group, { title: "Part I · 基础篇", description: "Dense 全栈闭环" });
@@ -746,8 +741,8 @@ test("supports grouped docs (parts/volumes) while remaining backwards compatible
   assert.equal(groups[1].querySelector(".markc-index-group-desc"), null);
 
   // Prev/next pager bridges across part boundaries cleanly
-  const ch1Html = await fs.readFile(path.join(outDir, "web", "ch1.html"), "utf8");
-  assert.match(ch1Html, /href="ch3\.html" rel="next"/);
+  const ch2Html = await fs.readFile(path.join(outDir, "web", "ch2.html"), "utf8");
+  assert.match(ch2Html, /href="ch3\.html" rel="next"/);
 
   // Default flat docs still render a single ungrouped index list with no group metadata
   const flatConfig = {
