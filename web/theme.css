@@ -925,8 +925,14 @@ body[data-toc-collapsed="true"] .markc-toc {
 
 .markc-code pre {
   margin: 0;
+  padding: 14px 0;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   box-shadow: none;
+}
+
+.markc-code pre > code {
+  display: block;
+  min-width: max-content;
 }
 
 .markc-code-path {
@@ -938,7 +944,8 @@ body[data-toc-collapsed="true"] .markc-toc {
 .markc-code .line {
   display: inline-block;
   width: 100%;
-  padding: 0.5px 6px;
+  padding: 0.5px 18px;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
 .markc-code.has-focus .line {
@@ -1409,13 +1416,41 @@ svg .markc-sync-active:is(text, tspan) {
   border-radius: var(--radius-sm);
 }
 
+.markc-code .line.markc-flash,
+.markc-alg-line.markc-flash {
+  animation: markc-line-flash 1.4s ease;
+  border-radius: 0;
+}
+
 .markc-highlighted {
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
 }
 
+.markc-code .line.markc-highlighted,
+.markc-alg-line.markc-highlighted {
+  background: var(--accent-soft);
+  border-radius: 0;
+}
+
+.markc-code .line.markc-highlighted::before {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.markc-code:has(.line.markc-highlighted) .line:not(.markc-highlighted),
+.markc-algorithm:has(.markc-alg-line.markc-highlighted) .markc-alg-line:not(.markc-alg-line.markc-highlighted) {
+  opacity: 0.48;
+}
+
 @keyframes markc-flash-bg {
-  0% { background: var(--accent-soft); }
+  0% { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+  100% { background: transparent; }
+}
+
+@keyframes markc-line-flash {
+  0% { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  35% { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   100% { background: transparent; }
 }
 

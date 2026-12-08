@@ -149,24 +149,80 @@
     });
   });
 
+  function resolveTargets(symbolId) {
+    if (!symbolId) return [];
+    const entry = symbols[symbolId];
+    if (
+      entry &&
+      entry.docId === currentDocId &&
+      entry.meta &&
+      typeof entry.meta.lineOwner === "string" &&
+      Array.isArray(entry.meta.lines) &&
+      entry.meta.lines.length > 0
+    ) {
+      const els = [];
+      for (const ln of entry.meta.lines) {
+        const lineEl = document.getElementById(entry.meta.lineOwner + ":L" + ln);
+        if (lineEl) els.push(lineEl);
+      }
+      if (els.length > 0) return els;
+    }
+    if (entry) {
+      if (entry.docId === currentDocId || entry.docId === "bib") {
+        const targetId =
+          entry.docId === "bib" ? "bib-" + entry.localId : entry.localId;
+        const el =
+          document.getElementById(targetId) ||
+          document.querySelector('[data-markc-symbol="' + CSS.escape(symbolId) + '"]');
+        if (el) return [el];
+      }
+      return [];
+    }
+    return Array.from(
+      document.querySelectorAll('[data-markc-symbol="' + CSS.escape(symbolId) + '"]'),
+    );
+  }
+
+  function isInPlaceHighlightable(symbolId) {
+    const entry = symbolId ? symbols[symbolId] : null;
+    if (
+      !entry ||
+      entry.docId !== currentDocId ||
+      !entry.meta ||
+      typeof entry.meta.lineOwner !== "string" ||
+      !Array.isArray(entry.meta.lines) ||
+      entry.meta.lines.length === 0
+    ) {
+      return false;
+    }
+    const targets = resolveTargets(symbolId);
+    if (targets.length !== entry.meta.lines.length) return false;
+    let minTop = Infinity;
+    let maxBottom = -Infinity;
+    for (const el of targets) {
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) return false;
+      if (rect.top < minTop) minTop = rect.top;
+      if (rect.bottom > maxBottom) maxBottom = rect.bottom;
+    }
+    return minTop >= 44 && maxBottom <= window.innerHeight - 12;
+  }
+
   // --- Primitive 2: navigate(symbolId) ---
   function navigate(symbolId) {
     const entry = symbols[symbolId];
     if (!entry) return;
 
-    if (entry.docId === currentDocId || entry.docId === "bib") {
+    const targets = resolveTargets(symbolId);
+    if (targets.length > 0) {
+      for (const el of targets) revealElement(el);
+      const anchor = targets[Math.floor(targets.length / 2)] || targets[0];
+      anchor.scrollIntoView({ behavior: "smooth", block: "center" });
+      for (const el of targets) flashElement(el);
       const targetId =
         entry.docId === "bib" ? "bib-" + entry.localId : entry.localId;
-      const el =
-        document.getElementById(targetId) ||
-        document.querySelector('[data-markc-symbol="' + CSS.escape(symbolId) + '"]');
-      if (el) {
-        revealElement(el);
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        flashElement(el);
-        history.pushState(null, "", "#" + targetId);
-        return;
-      }
+      history.pushState(null, "", "#" + targetId);
+      return;
     }
     window.location.href = entry.url;
   }
@@ -178,19 +234,18 @@
     setTimeout(() => el.classList.remove("markc-flash"), 1400);
   }
 
-  // --- Primitive 3: highlight(symbolIds[]) ---
-  function highlight(symbolIds) {
+  // --- Primitive 3: highlight(symbolIds[], opts?) ---
+  function highlight(symbolIds, opts) {
+    const shouldReveal = !opts || opts.reveal !== false;
     document
       .querySelectorAll(".markc-highlighted")
       .forEach((el) => el.classList.remove("markc-highlighted"));
 
     for (const id of symbolIds || []) {
-      document
-        .querySelectorAll('[data-markc-symbol="' + CSS.escape(id) + '"]')
-        .forEach((el) => {
-          revealElement(el);
-          el.classList.add("markc-highlighted");
-        });
+      for (const el of resolveTargets(id)) {
+        if (shouldReveal) revealElement(el);
+        el.classList.add("markc-highlighted");
+      }
     }
   }
 
@@ -279,6 +334,8 @@
       footnote?.querySelectorAll("[data-footnote-backref]").forEach((link) => link.remove());
       const previewHtml = footnote?.innerHTML ?? metricHtml;
 
+      let inPlaceActive = false;
+
       if (footnote || shouldHoverPreview(symbolId, metricHtml)) {
         const delay = metricHtml ? CHART_HOVER_DELAY_MS : TEXT_HOVER_DELAY_MS;
         const showPreview = () => {
@@ -290,10 +347,20 @@
         el.addEventListener("mouseenter", () => {
           cancelHide();
           cancelShow();
+          if (!footnote && !metricHtml && symbolId && isInPlaceHighlightable(symbolId)) {
+            hideCardNow();
+            highlight([symbolId], { reveal: false });
+            inPlaceActive = true;
+            return;
+          }
           showTimer = setTimeout(showPreview, delay);
         });
 
         el.addEventListener("mouseleave", () => {
+          if (inPlaceActive) {
+            inPlaceActive = false;
+            highlight([]);
+          }
           if (metricHtml) highlight([]);
           scheduleHide();
         });
@@ -302,6 +369,19 @@
           el.addEventListener("focus", showPreview);
           el.addEventListener("blur", hideCardNow);
           el.addEventListener("click", hideCardNow);
+        } else if (!metricHtml && symbolId) {
+          el.addEventListener("focus", () => {
+            if (isInPlaceHighlightable(symbolId)) {
+              highlight([symbolId], { reveal: false });
+              inPlaceActive = true;
+            }
+          });
+          el.addEventListener("blur", () => {
+            if (inPlaceActive) {
+              inPlaceActive = false;
+              highlight([]);
+            }
+          });
         }
       }
 
@@ -345,14 +425,23 @@
     const raw = window.location.hash.slice(1);
     if (!raw) return;
     const targetId = decodeURIComponent(raw);
-    const el =
-      document.getElementById(targetId) ||
-      document.querySelector('[data-markc-symbol="' + CSS.escape(currentDocId + "#" + targetId) + '"]');
-    if (!el) return;
-    const revealed = revealElement(el);
-    if (revealed || el.classList.contains("line") || el.id.startsWith("bib-")) {
-      el.scrollIntoView({ behavior: "auto", block: "center" });
-      flashElement(el);
+    const directEl = document.getElementById(targetId);
+    const targets = directEl ? [directEl] : resolveTargets(currentDocId + "#" + targetId);
+    if (targets.length === 0) return;
+    let revealed = false;
+    for (const el of targets) {
+      if (revealElement(el)) revealed = true;
+    }
+    const first = targets[0];
+    if (
+      revealed ||
+      targets.length > 1 ||
+      first.classList.contains("line") ||
+      first.classList.contains("markc-alg-line") ||
+      first.id.startsWith("bib-")
+    ) {
+      first.scrollIntoView({ behavior: "auto", block: "center" });
+      for (const el of targets) flashElement(el);
     }
   }
   revealCurrentHash();

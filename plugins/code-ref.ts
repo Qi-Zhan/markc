@@ -392,7 +392,51 @@ export function codeRefPlugin(): DocPlugin {
                   `<pre class="markc-card-code"><code>${escapeHtml(rawLine)}</code></pre>`,
                 ].join(""),
                 url: `${ctx.docId}.html#${localLineId}`,
-                meta: { rawAnchor: localId, file: relFile, line: lineNo },
+                meta: {
+                  rawAnchor: localId,
+                  file: relFile,
+                  line: lineNo,
+                  lineOwner: localId,
+                  lines: [lineNo],
+                },
+              },
+              node.position?.start?.line,
+            );
+          }
+
+          // Register every nested sub-region (`docId#localId:<subRegion>`) for drift-free multi-line refs
+          for (const [subName, lineSet] of extracted.subRegions.entries()) {
+            const sortedLines = Array.from(lineSet).sort((a, b) => a - b);
+            if (sortedLines.length === 0) continue;
+            const localSubId = `${localId}:${subName}`;
+            const firstLine = sortedLines[0]!;
+            const lastLine = sortedLines[sortedLines.length - 1]!;
+            const rangeLabel =
+              firstLine === lastLine ? `L${firstLine}` : `L${firstLine}-L${lastLine}`;
+            const snippetLines = dedentLines(
+              sortedLines.map((ln) => codeLines[ln - 1] ?? ""),
+            );
+            const snippet = snippetLines.join("\n");
+            ctx.symbols.register(
+              {
+                id: `${ctx.docId}#${localSubId}`,
+                docId: ctx.docId,
+                localId: localSubId,
+                kind: "code",
+                title: `${symbolTitle} · ${rangeLabel}`,
+                summary: `${displayPath} (${rangeLabel})`,
+                previewHtml: [
+                  `<div class="markc-card-kicker">${escapeHtml(displayPath)} · ${rangeLabel}</div>`,
+                  `<pre class="markc-card-code"><code>${escapeHtml(snippet)}</code></pre>`,
+                ].join(""),
+                url: `${ctx.docId}.html#${localId}:L${firstLine}`,
+                meta: {
+                  rawAnchor: localId,
+                  file: relFile,
+                  region: subName,
+                  lineOwner: localId,
+                  lines: sortedLines,
+                },
               },
               node.position?.start?.line,
             );

@@ -440,3 +440,91 @@ test("references collapse by default, reveal on cite/hash navigation, and expand
 
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test("code sub-region and line-range refs highlight visible lines in-place and fall back to HoverCard when off-screen", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(
+    path.join(cfg.rootDir, "sample.py"),
+    [
+      "# @region: demo",
+      "def f(x):",
+      "    # @region: prep",
+      "    a = x + 1",
+      "    b = a * 2",
+      "    # @endregion: prep",
+      "    return b",
+      "# @endregion: demo",
+      "",
+    ].join("\n"),
+  );
+  await fs.writeFile(
+    path.join(cfg.rootDir, "doc.md"),
+    [
+      "# Code Ref Demo",
+      "",
+      '::code[@repo/sample.py#demo]{id="code-demo"}',
+      "",
+      'Step 1: :ref[prepare]{to="code-demo:prep"}.',
+      'Step 2: :ref[finish]{to="code-demo:L3-L4"}.',
+    ].join("\n"),
+  );
+
+  const config = { ...cfg, repos: { repo: "." } };
+  const res = await compileProject(config);
+  assert.deepEqual(res.errors, []);
+
+  const out = path.join(cfg.rootDir, "dist");
+  await renderStaticSite(out, res, config);
+  const html = await fs.readFile(path.join(out, "web", "doc.html"), "utf8");
+  const bus = await fs.readFile(path.join(out, "web", "bus.js"), "utf8");
+
+  const dom = new JSDOM(html, { url: "http://example.test/doc.html", runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const win = dom.window;
+  const doc = win.document;
+  win.Element.prototype.scrollIntoView = () => {};
+  win.eval(bus);
+
+  const line2 = doc.getElementById("code-demo:L2")!;
+  const line3 = doc.getElementById("code-demo:L3")!;
+  const line4 = doc.getElementById("code-demo:L4")!;
+  assert.ok(line2 && line3 && line4);
+
+  // Mock visible rects inside viewport
+  const visibleRect = (top: number) => () => ({
+    top, bottom: top + 20, left: 0, right: 300, width: 300, height: 20, x: 0, y: top, toJSON() {},
+  });
+  line2.getBoundingClientRect = visibleRect(100);
+  line3.getBoundingClientRect = visibleRect(120);
+  line4.getBoundingClientRect = visibleRect(140);
+
+  const prepRef = doc.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#code-demo:prep"]')!;
+  const rangeRef = doc.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#code-demo:L3-L4"]')!;
+  assert.equal(prepRef.getAttribute("href"), "#code-demo:L2");
+  assert.equal(rangeRef.getAttribute("href"), "#code-demo:L3");
+  const card = doc.querySelector<HTMLElement>(".markc-hover-card")!;
+
+  // Hovering visible sub-region highlights lines 2 & 3 in-place without opening HoverCard
+  prepRef.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: true }));
+  assert.equal(card.hidden, true);
+  assert.ok(line2.classList.contains("markc-highlighted"));
+  assert.ok(line3.classList.contains("markc-highlighted"));
+  assert.ok(!line4.classList.contains("markc-highlighted"));
+
+  prepRef.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: true }));
+  assert.ok(!line2.classList.contains("markc-highlighted"));
+  assert.ok(!line3.classList.contains("markc-highlighted"));
+
+  // Hovering visible ad-hoc line range highlights lines 3 & 4 in-place
+  rangeRef.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: true }));
+  assert.equal(card.hidden, true);
+  assert.ok(line3.classList.contains("markc-highlighted"));
+  assert.ok(line4.classList.contains("markc-highlighted"));
+  rangeRef.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: true }));
+
+  // Clicking flashes all lines in the sub-region
+  prepRef.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  assert.ok(line2.classList.contains("markc-flash"));
+  assert.ok(line3.classList.contains("markc-flash"));
+  assert.ok(!line4.classList.contains("markc-flash"));
+});

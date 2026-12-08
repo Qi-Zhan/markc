@@ -138,7 +138,7 @@ export function algorithmPlugin(): DocPlugin {
               localId: localLineId,
               kind: "custom",
               title: `${title} · Line ${line.lineNo}`,
-              meta: { rawAnchor: id },
+              meta: { rawAnchor: id, lineOwner: id, lines: [line.lineNo] },
               summary: line.rawText,
               previewHtml: [
                 `<div class="markc-card-kicker">${escapeHtml(title)} · Line ${line.lineNo}</div>`,
