@@ -532,6 +532,19 @@ body[data-toc-collapsed="true"] .markc-toc {
   margin-bottom: 0.42em;
 }
 
+@media (min-width: 720px) {
+  html[lang^="zh"] .markc-article p,
+  html[lang^="zh"] .markc-article li {
+    text-align: justify;
+    text-justify: inter-ideograph;
+  }
+
+  html[lang^="zh"] .markc-article :is(.markc-index-list, .markc-references, table) :is(p, li),
+  html[lang^="zh"] .markc-article .markc-index-group-desc {
+    text-align: left;
+  }
+}
+
 .markc-article blockquote {
   margin: 1.5em 0;
   padding: 2px 0 2px 18px;
