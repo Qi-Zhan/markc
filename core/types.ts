@@ -131,6 +131,8 @@ export interface DocContext extends ProjectContext {
   docId: string;
   filePath: string;
   title: string;
+  /** Raw Markdown body (after frontmatter stripping) used to parse this document's AST. */
+  source?: string;
   frontmatter: Record<string, unknown>;
   /** Tracks which fully-qualified symbol IDs this document references (for minimal Web bundles). */
   referencedSymbols: Set<string>;

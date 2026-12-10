@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
+import katex from "katex";
 import rehypeStringify from "rehype-stringify";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -12,7 +13,7 @@ import { unified } from "unified";
 
 import { compileProject, writeLayer1Outputs } from "../core/compiler.js";
 import { publishBuild } from "../core/output.js";
-import { defaultPlugins } from "../plugins/index.js";
+import { algorithmPlugin, defaultPlugins } from "../plugins/index.js";
 import { renderStaticSite } from "../web/render-site.js";
 
 async function project(t: TestContext) {
@@ -527,4 +528,119 @@ test("code sub-region and line-range refs highlight visible lines in-place and f
   assert.ok(line2.classList.contains("markc-flash"));
   assert.ok(line3.classList.contains("markc-flash"));
   assert.ok(!line4.classList.contains("markc-flash"));
+});
+
+test("algorithm exports to LaTeX aligned by default and optionally to a portable GFM table", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(
+    path.join(cfg.rootDir, "alg.md"),
+    [
+      "---",
+      "id: alg",
+      "title: Algorithm Export",
+      "---",
+      "# Demo",
+      "",
+      ':::algorithm{id="train-loop" title="Algorithm 1: 大模型训练循环" caption="核心训练步骤"}',
+      "```text",
+      "Input: 模型 $f_\\theta$，条件 $p(x|y)$ 与 50% 范数 $\\|g\\|_2$",
+      "for $t = 1 \\dots T$ do",
+      "  Load $(x, y) \\sim \\mathcal{D}$ from HBM_0",
+      "  $g \\leftarrow \\nabla_\\theta \\mathcal{L}$",
+      "end for",
+      "```",
+      ":::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  // Default: LaTeX aligned display math
+  const alignedResult = await compileProject({ ...cfg, site: { lang: "zh-CN" } });
+  assert.equal(alignedResult.errors.length, 0, JSON.stringify(alignedResult.errors));
+  const alignedRaw = alignedResult.rawMarkdown["alg"];
+
+  assert.doesNotMatch(alignedRaw, /```text/);
+  assert.match(alignedRaw, /\*\*Algorithm 1: 大模型训练循环\*\*/);
+  assert.match(alignedRaw, /\$\$\n\\begin\{aligned\}/);
+  assert.match(alignedRaw, /1\.\\quad & \\textbf\{Input:\}\\text\{ 模型 \}f_\\theta\\text\{，条件 \}p\(x\|y\)\\text\{ 与 50\\% 范数 \}\\\|g\\\|_2 \\\\/);
+  assert.match(alignedRaw, /2\.\\quad & \\textbf\{for\}\\ t = 1 \\dots T\\ \\textbf\{do\} \\\\/);
+  assert.match(alignedRaw, /3\.\\quad & \\quad \\textbf\{Load\}\\ \(x, y\) \\sim \\mathcal\{D\}\\text\{ from HBM\\_0\} \\\\/);
+  assert.match(alignedRaw, /5\.\\quad & \\textbf\{end for\}\n\\end\{aligned\}\n\$\$/);
+  assert.match(alignedRaw, /\*核心训练步骤\*/);
+
+  // Ensure emitted aligned LaTeX compiles cleanly under KaTeX without errors
+  const mathBlock = alignedRaw.match(/\$\$\n([\s\S]+?)\n\$\$/)?.[1];
+  assert.ok(mathBlock, "expected display math block");
+  assert.doesNotThrow(() => katex.renderToString(mathBlock, { displayMode: true, throwOnError: true }));
+
+  // Optional rawFormat: "table"
+  const tablePlugins = defaultPlugins().map((p) =>
+    p.name === "algorithm" ? algorithmPlugin({ rawFormat: "table" }) : p,
+  );
+  const zhTableResult = await compileProject({ ...cfg, plugins: tablePlugins, site: { lang: "zh-CN" } });
+  assert.equal(zhTableResult.errors.length, 0, JSON.stringify(zhTableResult.errors));
+  const rawTable = zhTableResult.rawMarkdown["alg"];
+
+  assert.match(rawTable, /\|\s*\|\s*伪代码\s*\|/);
+  assert.match(rawTable, /\|\s*1\s*\|\s*\*\*Input:\*\*\s+模型 \$f_\\theta\$，条件 \$p\(x\\vert y\)\$ 与 50% 范数 \$\\Vert g\\Vert_2\$/);
+  assert.match(rawTable, /\|\s*3\s*\|\s*\u2003\*\*Load\*\* \$\(x, y\) \\sim \\mathcal\{D\}\$ from HBM_0/);
+
+  // Round-trip through standard GFM parser: every row stays strictly 2 columns despite math pipes
+  const gfmAst = unified().use(remarkParse).use(remarkGfm).parse(rawTable) as any;
+  const table = gfmAst.children.find((n: any) => n.type === "table");
+  assert.ok(table, "expected a GFM table node in exported Raw Markdown");
+  assert.equal(table.children.length, 6, "1 header row + 5 algorithm lines");
+  for (const row of table.children) {
+    assert.equal(row.children.length, 2, "each algorithm table row must have exactly 2 columns");
+  }
+
+  const enTableResult = await compileProject({ ...cfg, plugins: tablePlugins, site: { lang: "en" } });
+  assert.equal(enTableResult.errors.length, 0, JSON.stringify(enTableResult.errors));
+  assert.match(enTableResult.rawMarkdown["alg"], /\|\s*\|\s*Pseudocode\s*\|/);
+});
+
+test("unfenced algorithm preserves math and indentation, separates adjacent math, and respects escaped dollars in math", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(
+    path.join(cfg.rootDir, "unfenced.md"),
+    [
+      "---",
+      "id: unfenced",
+      "title: Unfenced Algorithm",
+      "---",
+      "# Demo",
+      "",
+      "## Tiling {#tiling-section}",
+      "",
+      ':::algorithm{id="alg-fa2" title="FlashAttention-2 Forward"}',
+      "Input: $Q, K, V \\in \\mathbb{R}^{S \\times D}$",
+      "for $i = 1$ to $T_r$ do -> tiling-section",
+      "  Compute $S_{ij} = Q_i K_j^{\\mathsf T}$",
+      "  $\\alpha$$x$ and $\\text{\\$5} + y$",
+      "end for",
+      ":::",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const res = await compileProject(cfg);
+  assert.equal(res.errors.length, 0, JSON.stringify(res.errors));
+
+  // Web HTML preserves indentation, math rendering, and trailing section link
+  const html = res.pages[0].html;
+  assert.match(html, /id="alg-fa2:L2"[^>]*data-markc-ref="unfenced#tiling-section"/);
+  assert.match(html, /id="alg-fa2:L3"[\s\S]*?padding-left:18px[\s\S]*?class="markc-alg-kw">Compute<\/span>[\s\S]*?class="katex"/);
+  assert.match(html, /id="alg-fa2:L4"[\s\S]*?padding-left:18px[\s\S]*?\$5/);
+
+  // Raw Markdown aligned output preserves math, indent, separated adjacent math, and escaped \$
+  const raw = res.rawMarkdown["unfenced"];
+  assert.match(raw, /1\.\\quad & \\textbf\{Input:\}\\ Q, K, V \\in \\mathbb\{R\}\^\{S \\times D\} \\\\/);
+  assert.match(raw, /2\.\\quad & \\textbf\{for\}\\ i = 1\\text\{ to \}T_r\\ \\textbf\{do\} \\\\/);
+  assert.match(raw, /3\.\\quad & \\quad \\textbf\{Compute\}\\ S_\{ij\} = Q_i K_j\^\{\\mathsf T\} \\\\/);
+  assert.match(raw, /4\.\\quad & \\quad \\alpha x\\text\{ and \}\\text\{\\\$5\} \+ y \\\\/);
+  assert.doesNotMatch(raw, /\\alphax/);
+
+  const mathBlock = raw.match(/\$\$\n([\s\S]+?)\n\$\$/)?.[1];
+  assert.ok(mathBlock, "expected display math block");
+  assert.doesNotThrow(() => katex.renderToString(mathBlock, { displayMode: true, throwOnError: true }));
 });

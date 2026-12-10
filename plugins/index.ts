@@ -1,5 +1,9 @@
 import type { DocPlugin } from "../core/types.js";
-import { algorithmPlugin } from "./algorithm.js";
+import {
+  algorithmPlugin,
+  type AlgorithmPluginOptions,
+  type AlgorithmRawFormat,
+} from "./algorithm.js";
 import { bibPlugin } from "./bib.js";
 import { calloutPlugin } from "./callout.js";
 import { chartPlugin } from "./chart/index.js";
@@ -32,6 +36,8 @@ export function defaultPlugins(): DocPlugin[] {
 
 export {
   algorithmPlugin,
+  type AlgorithmPluginOptions,
+  type AlgorithmRawFormat,
   bibPlugin,
   calloutPlugin,
   chartPlugin,

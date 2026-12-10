@@ -2,11 +2,18 @@ import { visit } from "unist-util-visit";
 
 import {
   escapeHtml,
-  extractText,
-  renderInlineMathHtml,
+  renderMathHtml,
+  splitInlineMath,
 } from "../core/parser.js";
 import { rawAnchor } from "../core/raw-emitter.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
+
+export type AlgorithmRawFormat = "aligned" | "table";
+
+export interface AlgorithmPluginOptions {
+  /** Raw Markdown export format (`"aligned"` by default for widest math portability). */
+  rawFormat?: AlgorithmRawFormat;
+}
 
 export interface AlgLine {
   lineNo: number;
@@ -28,18 +35,202 @@ const LEADING_KW_RE =
   /^(Input:|Output:|end for\b|end if\b|for\b|if\b|else\b|return\b|Load\b|Write\b|Compute\b|Initialize\b|Save\b)/;
 const TRAILING_KW_RE = /(\bdo|\bthen)$/;
 
+type AlgToken =
+  | { kind: "keyword"; value: string }
+  | { kind: "text"; value: string }
+  | { kind: "math"; value: string };
+
+/** Splits an algorithm line into unified `keyword | text | math` tokens shared by all renderers. */
+function tokenizeAlgorithmLine(rawText: string): AlgToken[] {
+  const tokens: AlgToken[] = [];
+  const segments = splitInlineMath(rawText);
+  const total = segments.length;
+
+  segments.forEach((seg, idx) => {
+    if (seg.isMath) {
+      tokens.push({ kind: "math", value: seg.value });
+      return;
+    }
+
+    let rest = seg.value;
+    if (idx === 0) {
+      const m = rest.match(LEADING_KW_RE);
+      if (m) {
+        tokens.push({ kind: "keyword", value: m[1] });
+        rest = rest.slice(m[1].length);
+      }
+    }
+
+    if (idx === total - 1 && rest.length > 0) {
+      const m = rest.match(TRAILING_KW_RE);
+      if (m && typeof m.index === "number") {
+        const prefix = rest.slice(0, m.index);
+        if (prefix) tokens.push({ kind: "text", value: prefix });
+        tokens.push({ kind: "keyword", value: m[1] });
+        return;
+      }
+    }
+
+    if (rest) {
+      tokens.push({ kind: "text", value: rest });
+    }
+  });
+
+  return tokens;
+}
+
 /** Renders inline `$...$` math via KaTeX (respecting `\$`) and bolds statement keywords. */
 function renderAlgLineHtml(text: string): string {
-  return renderInlineMathHtml(text, (escaped, idx, total) => {
-    let html = escaped;
-    if (idx === 0) {
-      html = html.replace(LEADING_KW_RE, '<span class="markc-alg-kw">$1</span>');
+  return tokenizeAlgorithmLine(text)
+    .map((tok) => {
+      switch (tok.kind) {
+        case "keyword":
+          return `<span class="markc-alg-kw">${escapeHtml(tok.value)}</span>`;
+        case "math":
+          return renderMathHtml(tok.value);
+        case "text":
+          return escapeHtml(tok.value);
+      }
+    })
+    .join("");
+}
+
+/** Escapes plain text for safe inclusion inside LaTeX `\text{...}`. */
+function escapeLatexText(text: string): string {
+  return text.replace(/[\\{}$%#&_~^]/g, (ch) => {
+    switch (ch) {
+      case "\\":
+        return "\\textbackslash ";
+      case "^":
+        return "\\^{}";
+      case "~":
+        return "\\~{}";
+      default:
+        return `\\${ch}`;
     }
-    if (idx === total - 1) {
-      html = html.replace(TRAILING_KW_RE, '<span class="markc-alg-kw">$1</span>');
-    }
-    return html;
   });
+}
+
+/** Formats a plain-text slice inside a LaTeX `aligned` row, keeping boundary spaces cleanly. */
+function formatLatexTextSlice(text: string): string {
+  if (!text) return "";
+  if (/^\s+$/.test(text)) return "\\ ";
+  return `\\text{${escapeLatexText(text)}}`;
+}
+
+/** Converts an algorithm line into a LaTeX `aligned` row: `1.\quad & ...`. */
+function renderAlgLineLatex(line: AlgLine): string {
+  const parts: string[] = [];
+  if (line.indent > 0) {
+    parts.push("\\quad".repeat(line.indent) + " ");
+  }
+
+  let prevKind: AlgToken["kind"] | undefined;
+  for (const tok of tokenizeAlgorithmLine(line.rawText)) {
+    switch (tok.kind) {
+      case "keyword":
+        parts.push(`\\textbf{${escapeLatexText(tok.value)}}`);
+        break;
+      case "text":
+        parts.push(formatLatexTextSlice(tok.value));
+        break;
+      case "math": {
+        const expr = tok.value.trim();
+        if (expr) {
+          // Separate adjacent math spans so `\alpha` + `x` cannot fuse into `\alphax`
+          if (prevKind === "math") parts.push(" ");
+          parts.push(expr);
+        }
+        break;
+      }
+    }
+    prevKind = tok.kind;
+  }
+
+  return `${line.lineNo}.\\quad & ${parts.join("")}`;
+}
+
+/** Replaces raw `|` / `\|` inside inline math so GFM table cells never split on pipes. */
+function escapeTableMathPipes(math: string): string {
+  return math.replace(/\\?\||\|/g, (match, offset: number, src: string) => {
+    const next = src[offset + match.length];
+    const pad = next && /[A-Za-z]/.test(next) ? " " : "";
+    return (match === "\\|" ? "\\Vert" : "\\vert") + pad;
+  });
+}
+
+/** Converts an algorithm line into portable GFM mdast nodes with preserved indent, bold keywords, and inline math. */
+function renderAlgLineMdast(line: AlgLine): any[] {
+  const out: any[] = [];
+  if (line.indent > 0) {
+    out.push({ type: "text", value: "\u2003".repeat(line.indent) });
+  }
+
+  for (const tok of tokenizeAlgorithmLine(line.rawText)) {
+    switch (tok.kind) {
+      case "keyword":
+        out.push({ type: "strong", children: [{ type: "text", value: tok.value }] });
+        break;
+      case "text":
+        out.push({ type: "text", value: tok.value });
+        break;
+      case "math":
+        out.push({ type: "inlineMath", value: escapeTableMathPipes(tok.value) });
+        break;
+    }
+  }
+
+  return out;
+}
+
+/** Reconstructs raw text from an mdast node while restoring `$...$` math delimiters. */
+function extractMathPreservingText(node: any): string {
+  if (!node) return "";
+  if (node.type === "inlineMath") return `$${node.value ?? ""}$`;
+  if (node.type === "math") return `$$${node.value ?? ""}$$`;
+  if (typeof node.value === "string") return node.value;
+  if (Array.isArray(node.children)) {
+    return node.children.map(extractMathPreservingText).join("");
+  }
+  return "";
+}
+
+/**
+ * Extracts raw algorithm body lines:
+ * - Fenced code blocks (` ```text `) inside `:::algorithm` are read verbatim.
+ * - Unfenced `:::algorithm` containers slice `ctx.source` between the opening and
+ *   closing `:::` fences so leading indentation and `$...$` math stay intact.
+ */
+function extractRawAlgorithmBody(ctx: DocContext, node: any): string {
+  if (node.children?.length === 1 && node.children[0].type === "code") {
+    return node.children[0].value ?? "";
+  }
+
+  const startOffset = node.position?.start?.offset;
+  const endOffset = node.position?.end?.offset;
+  if (
+    typeof ctx.source === "string" &&
+    typeof startOffset === "number" &&
+    typeof endOffset === "number" &&
+    startOffset >= 0 &&
+    endOffset <= ctx.source.length &&
+    startOffset < endOffset
+  ) {
+    const lineStart = ctx.source.lastIndexOf("\n", startOffset - 1) + 1;
+    const linePrefix = ctx.source.slice(lineStart, startOffset);
+    const lines = ctx.source.slice(startOffset, endOffset).split(/\r?\n/);
+    if (lines.length >= 2) {
+      const stripPrefix = (line: string) =>
+        linePrefix && line.startsWith(linePrefix) ? line.slice(linePrefix.length) : line;
+      const inner = lines.slice(1).map(stripPrefix);
+      if (inner.length > 0 && /^\s*:+\s*$/.test(inner[inner.length - 1])) {
+        inner.pop();
+      }
+      return inner.join("\n");
+    }
+  }
+
+  return (node.children ?? []).map(extractMathPreservingText).join("\n");
 }
 
 /**
@@ -84,7 +275,9 @@ function parseAlgorithmBody(rawBody: string): AlgLine[] {
  *   `:ref[第 11 行]{to="fa2-fwd:L11"}` and hover to preview that exact line.
  * - Lines ending with `-> section-id` preview and jump to the matching prose section.
  */
-export function algorithmPlugin(): DocPlugin {
+export function algorithmPlugin(options: AlgorithmPluginOptions = {}): DocPlugin {
+  const rawFormat: AlgorithmRawFormat = options.rawFormat ?? "aligned";
+
   return {
     name: "algorithm",
     handles: { container: ["algorithm"] },
@@ -100,12 +293,7 @@ export function algorithmPlugin(): DocPlugin {
         const title: string = attrs.title ?? "Algorithm";
         const caption: string | undefined = attrs.caption;
 
-        let rawBody = "";
-        if (node.children?.length === 1 && node.children[0].type === "code") {
-          rawBody = node.children[0].value ?? "";
-        } else {
-          rawBody = (node.children ?? []).map(extractText).join("\n");
-        }
+        const rawBody = extractRawAlgorithmBody(ctx, node);
 
         const lines = parseAlgorithmBody(rawBody);
         const parsed: ParsedAlgorithm = { id, title, caption, lines };
@@ -226,7 +414,10 @@ export function algorithmPlugin(): DocPlugin {
       });
     },
 
-    transformRaw(_ctx: DocContext, ast: any) {
+    transformRaw(ctx: DocContext, ast: any) {
+      const isZh = (ctx.config.site?.lang?.toLowerCase() ?? "en").startsWith("zh");
+      const headerLabel = isZh ? "伪代码" : "Pseudocode";
+
       visit(ast, "containerDirective", (node: any, index, parent) => {
         if (node.name !== "algorithm" || !parent || typeof index !== "number") {
           return;
@@ -234,18 +425,56 @@ export function algorithmPlugin(): DocPlugin {
         const parsed: ParsedAlgorithm | undefined = node.data?.algorithm;
         if (!parsed) return;
 
-        const textLines = parsed.lines.map((l) => {
-          const num = String(l.lineNo).padStart(2, " ");
-          const pad = "  ".repeat(l.indent);
-          return `${num}: ${pad}${l.rawText}`;
-        });
+        const bodyNode =
+          rawFormat === "table"
+            ? {
+                type: "table",
+                align: ["right", "left"],
+                children: [
+                  {
+                    type: "tableRow",
+                    children: [
+                      { type: "tableCell", children: [] },
+                      { type: "tableCell", children: [{ type: "text", value: headerLabel }] },
+                    ],
+                  },
+                  ...parsed.lines.map((line) => ({
+                    type: "tableRow",
+                    children: [
+                      { type: "tableCell", children: [{ type: "text", value: String(line.lineNo) }] },
+                      { type: "tableCell", children: renderAlgLineMdast(line) },
+                    ],
+                  })),
+                ],
+              }
+            : {
+                type: "math",
+                value: [
+                  "\\begin{aligned}",
+                  ...parsed.lines.map((line, i) =>
+                    renderAlgLineLatex(line) + (i < parsed.lines.length - 1 ? " \\\\" : ""),
+                  ),
+                  "\\end{aligned}",
+                ].join("\n"),
+              };
 
-        parent.children.splice(index, 1, rawAnchor(parsed.id), {
-          type: "code",
-          lang: "text",
-          value: `${parsed.title}\n${"-".repeat(48)}\n${textLines.join("\n")}`,
-        });
-        return index + 2;
+        const replacement: any[] = [
+          rawAnchor(parsed.id),
+          {
+            type: "paragraph",
+            children: [{ type: "strong", children: [{ type: "text", value: parsed.title }] }],
+          },
+          bodyNode,
+        ];
+        if (parsed.caption) {
+          replacement.push({
+            type: "paragraph",
+            children: [{ type: "emphasis", children: [{ type: "text", value: parsed.caption }] }],
+          });
+        }
+
+        parent.children.splice(index, 1, ...replacement);
+        return index + replacement.length;
       });
     },
   };

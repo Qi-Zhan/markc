@@ -44,13 +44,12 @@ export function escapeHtml(input: string): string {
 }
 
 /**
- * Splits a string into plain-text and `$...$` inline-math segments (respecting `\$`),
- * rendering math with KaTeX and escaping plain text.
+ * Splits a string into plain-text and `$...$` inline-math segments (respecting `\$`
+ * both outside and inside math spans).
  */
-export function renderInlineMathHtml(
+export function splitInlineMath(
   text: string,
-  transformText?: (escaped: string, index: number, total: number) => string,
-): string {
+): Array<{ isMath: boolean; value: string }> {
   const segments: Array<{ isMath: boolean; value: string }> = [];
   let buf = "";
   let i = 0;
@@ -62,15 +61,25 @@ export function renderInlineMathHtml(
       continue;
     }
     if (text[i] === "$") {
-      if (buf) {
-        segments.push({ isMath: false, value: buf });
-        buf = "";
+      let close = -1;
+      for (let j = i + 1; j < text.length; j++) {
+        if (text[j] === "\\") {
+          j++;
+          continue;
+        }
+        if (text[j] === "$") {
+          close = j;
+          break;
+        }
       }
-      const close = text.indexOf("$", i + 1);
       if (close === -1) {
         buf += "$";
         i++;
       } else {
+        if (buf) {
+          segments.push({ isMath: false, value: buf });
+          buf = "";
+        }
         segments.push({ isMath: true, value: text.slice(i + 1, close) });
         i = close + 1;
       }
@@ -80,14 +89,31 @@ export function renderInlineMathHtml(
     }
   }
   if (buf) segments.push({ isMath: false, value: buf });
+  return segments;
+}
+
+/** Renders a single inline LaTeX math expression to HTML via KaTeX. */
+export function renderMathHtml(math: string): string {
+  return katex.renderToString(math, {
+    throwOnError: false,
+    displayMode: false,
+  });
+}
+
+/**
+ * Splits a string into plain-text and `$...$` inline-math segments (respecting `\$`),
+ * rendering math with KaTeX and escaping plain text.
+ */
+export function renderInlineMathHtml(
+  text: string,
+  transformText?: (escaped: string, index: number, total: number) => string,
+): string {
+  const segments = splitInlineMath(text);
 
   return segments
     .map((seg, idx) => {
       if (seg.isMath) {
-        return katex.renderToString(seg.value, {
-          throwOnError: false,
-          displayMode: false,
-        });
+        return renderMathHtml(seg.value);
       }
       const escaped = escapeHtml(seg.value);
       return transformText ? transformText(escaped, idx, segments.length) : escaped;

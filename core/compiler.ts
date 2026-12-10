@@ -394,6 +394,7 @@ export async function compileProject(
       docId,
       filePath,
       title,
+      source: parsed.content,
       frontmatter: parsed.data,
       referencedSymbols: new Set<string>(),
       citedBibKeys: [],
