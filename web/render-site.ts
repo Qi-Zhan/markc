@@ -179,6 +179,10 @@ export async function renderStaticSite(
     path.join(webDir, "theme.css"),
   );
 
+  await fs.cp(path.join(MARKC_ROOT, "web/fonts"), path.join(webDir, "fonts"), {
+    recursive: true,
+  });
+
   const katexDist = path.join(MARKC_ROOT, "node_modules/katex/dist");
   try {
     await fs.copyFile(

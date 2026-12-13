@@ -22,6 +22,23 @@ async function project(t: TestContext) {
   return { rootDir, docs: ".", plugins: defaultPlugins() };
 }
 
+test("web builds ship both JetBrains Mono faces and the font license", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "code.md"), "# Code\n\n```py\nprint(42)\n```\n");
+  const out = path.join(cfg.rootDir, "dist");
+  await renderStaticSite(out, await compileProject(cfg), cfg);
+  const web = path.join(out, "web");
+  const css = await fs.readFile(path.join(web, "theme.css"), "utf8");
+  for (const name of ["JetBrainsMono.woff2", "JetBrainsMono-Italic.woff2"]) {
+    assert.ok(css.includes(`./fonts/${name}`));
+    const font = await fs.readFile(path.join(web, "fonts", name));
+    assert.equal(font.toString("ascii", 0, 4), "wOF2");
+  }
+  assert.match(await fs.readFile(path.join(web, "fonts/JetBrainsMono-OFL.txt"), "utf8"), /SIL Open Font License/);
+  assert.match(css, /\.markc-article pre code\s*\{[^}]*font-family:\s*inherit/);
+  assert.match(css, /\.markc-article pre\s*\{[^}]*font-size:\s*14px/);
+});
+
 test("CJK punctuation next to inline formatting renders in Web and portable GFM", async t => {
   const cfg = await project(t);
   await fs.writeFile(path.join(cfg.rootDir, "cjk.md"), [

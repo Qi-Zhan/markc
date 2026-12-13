@@ -10,6 +10,22 @@
  *   3. Book-grade CJK + Math + Code rhythm: no noisy section rules, crisp booktabs
  *      algorithm plates, tight box-drawing diagram leading, and subtle surface hierarchy.
  */
+/* JetBrains/JetBrainsMono @ 19371302, fonts/webfonts, SIL OFL 1.1. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --bg: #fbfaf7;
@@ -57,7 +73,7 @@
   --radius-md: 10px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
 }
 
 [data-theme="dark"] {
@@ -589,11 +605,16 @@ body[data-toc-collapsed="true"] .markc-toc {
   border-radius: var(--radius-md);
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 13.25px;
+  font-size: 14px;
   line-height: 1.65;
   border: 1px solid var(--border);
   background: var(--surface-elevated) !important;
   box-shadow: var(--shadow-subtle);
+}
+
+/* Override the browser's monospace rule on the nested code element. */
+.markc-article pre code {
+  font-family: inherit;
 }
 
 /* Tight line-height so box-drawing ASCII diagrams (`┌─┐│└─┘`) connect seamlessly */
