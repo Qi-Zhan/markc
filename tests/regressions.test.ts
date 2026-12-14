@@ -469,8 +469,11 @@ test("code sub-region and line-range refs highlight visible lines in-place and f
       "    # @region: prep",
       "    a = x + 1",
       "    b = a * 2",
+      "",
       "    # @endregion: prep",
       "    return b",
+      "",
+      "",
       "# @endregion: demo",
       "",
     ].join("\n"),
@@ -507,6 +510,7 @@ test("code sub-region and line-range refs highlight visible lines in-place and f
   const line3 = doc.getElementById("code-demo:L3")!;
   const line4 = doc.getElementById("code-demo:L4")!;
   assert.ok(line2 && line3 && line4);
+  assert.equal(doc.getElementById("code-demo:L6"), null);
 
   // Mock visible rects inside viewport
   const visibleRect = (top: number) => () => ({

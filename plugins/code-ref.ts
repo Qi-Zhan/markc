@@ -85,6 +85,7 @@ function cleanAndIndexSlice(
   lastSourceLine: number,
 ): ExtractedSlice {
   const cleaned: string[] = [];
+  const cleanedSourceLines: number[] = [];
   const active = new Map<string, number>(); // regionName -> source line number
   const subRegions = new Map<string, Set<number>>();
   const diagnostics: RegionDiagnostic[] = [];
@@ -123,6 +124,7 @@ function cleanAndIndexSlice(
     }
 
     cleaned.push(rawLine);
+    cleanedSourceLines.push(sourceLine);
     const lineNo = cleaned.length;
     for (const name of active.keys()) {
       subRegions.get(name)!.add(lineNo);
@@ -136,13 +138,41 @@ function cleanAndIndexSlice(
     });
   }
 
-  const dedented = dedentLines(cleaned);
+  // Trim leading/trailing blank lines introduced by formatters (e.g. ruff PEP 8 spacing
+  // before `# @endregion: ...`) while keeping line indices and sub-region spans aligned.
+  let leadTrim = 0;
+  while (leadTrim < cleaned.length && cleaned[leadTrim].trim().length === 0) {
+    leadTrim++;
+  }
+  let endExclusive = cleaned.length;
+  while (endExclusive > leadTrim && cleaned[endExclusive - 1].trim().length === 0) {
+    endExclusive--;
+  }
+  const trimmed = cleaned.slice(leadTrim, endExclusive);
+  const trimmedSubRegions = new Map<string, Set<number>>();
+  for (const [name, lineSet] of subRegions.entries()) {
+    const shifted = Array.from(lineSet)
+      .map((ln) => ln - leadTrim)
+      .filter((ln) => ln >= 1 && ln <= trimmed.length)
+      .sort((a, b) => a - b);
+    let lo = 0;
+    while (lo < shifted.length && trimmed[shifted[lo] - 1].trim().length === 0) {
+      lo++;
+    }
+    let hi = shifted.length;
+    while (hi > lo && trimmed[shifted[hi - 1] - 1].trim().length === 0) {
+      hi--;
+    }
+    trimmedSubRegions.set(name, new Set(shifted.slice(lo, hi)));
+  }
+
+  const dedented = dedentLines(trimmed);
   return {
     code: dedented.join("\n"),
-    startLine: firstSourceLine,
-    endLine: lastSourceLine,
+    startLine: trimmed.length > 0 ? cleanedSourceLines[leadTrim] : firstSourceLine,
+    endLine: trimmed.length > 0 ? cleanedSourceLines[endExclusive - 1] : lastSourceLine,
     lineCount: dedented.length,
-    subRegions,
+    subRegions: trimmedSubRegions,
     diagnostics,
   };
 }
