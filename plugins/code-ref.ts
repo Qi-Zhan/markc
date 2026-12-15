@@ -90,6 +90,20 @@ function cleanAndIndexSlice(
   const subRegions = new Map<string, Set<number>>();
   const diagnostics: RegionDiagnostic[] = [];
 
+  type BlankEntry = { text: string; sourceLine: number; regions: string[] };
+  let gapSegments: BlankEntry[][] = [];
+  let currentGap: BlankEntry[] = [];
+  let markerInGap = false;
+
+  const emitEntry = (text: string, sourceLine: number, regions: Iterable<string>) => {
+    cleaned.push(text);
+    cleanedSourceLines.push(sourceLine);
+    const lineNo = cleaned.length;
+    for (const name of regions) {
+      subRegions.get(name)!.add(lineNo);
+    }
+  };
+
   for (let i = 0; i < rawLines.length; i++) {
     const rawLine = rawLines[i];
     const sourceLine = firstSourceLine + i;
@@ -106,6 +120,11 @@ function cleanAndIndexSlice(
         active.set(name, sourceLine);
       }
       if (!subRegions.has(name)) subRegions.set(name, new Set());
+      markerInGap = true;
+      if (currentGap.length > 0) {
+        gapSegments.push(currentGap);
+        currentGap = [];
+      }
       continue;
     }
 
@@ -120,15 +139,44 @@ function cleanAndIndexSlice(
       } else {
         active.delete(name);
       }
+      markerInGap = true;
+      if (currentGap.length > 0) {
+        gapSegments.push(currentGap);
+        currentGap = [];
+      }
       continue;
     }
 
-    cleaned.push(rawLine);
-    cleanedSourceLines.push(sourceLine);
-    const lineNo = cleaned.length;
-    for (const name of active.keys()) {
-      subRegions.get(name)!.add(lineNo);
+    if (rawLine.trim().length === 0) {
+      currentGap.push({ text: rawLine, sourceLine, regions: Array.from(active.keys()) });
+      continue;
     }
+
+    // Flush blank lines before this non-blank line (skipping leading blanks at slice start).
+    // When interior @region/@endregion markers split a blank run (e.g. ruff PEP 8 spacing
+    // before and after a marker comment), keep only the longest single segment instead of
+    // concatenating them into 4+ blank lines.
+    if (cleaned.length > 0) {
+      if (markerInGap) {
+        if (currentGap.length > 0) gapSegments.push(currentGap);
+        let best: BlankEntry[] = [];
+        for (const seg of gapSegments) {
+          if (seg.length > best.length) best = seg;
+        }
+        for (const entry of best) {
+          emitEntry(entry.text, entry.sourceLine, entry.regions);
+        }
+      } else {
+        for (const entry of currentGap) {
+          emitEntry(entry.text, entry.sourceLine, entry.regions);
+        }
+      }
+    }
+    gapSegments = [];
+    currentGap = [];
+    markerInGap = false;
+
+    emitEntry(rawLine, sourceLine, active.keys());
   }
 
   for (const [name, openLine] of active.entries()) {
@@ -138,39 +186,28 @@ function cleanAndIndexSlice(
     });
   }
 
-  // Trim leading/trailing blank lines introduced by formatters (e.g. ruff PEP 8 spacing
-  // before `# @endregion: ...`) while keeping line indices and sub-region spans aligned.
-  let leadTrim = 0;
-  while (leadTrim < cleaned.length && cleaned[leadTrim].trim().length === 0) {
-    leadTrim++;
-  }
-  let endExclusive = cleaned.length;
-  while (endExclusive > leadTrim && cleaned[endExclusive - 1].trim().length === 0) {
-    endExclusive--;
-  }
-  const trimmed = cleaned.slice(leadTrim, endExclusive);
+  // Trim leading/trailing blank lines from each sub-region span.
   const trimmedSubRegions = new Map<string, Set<number>>();
   for (const [name, lineSet] of subRegions.entries()) {
-    const shifted = Array.from(lineSet)
-      .map((ln) => ln - leadTrim)
-      .filter((ln) => ln >= 1 && ln <= trimmed.length)
+    const sorted = Array.from(lineSet)
+      .filter((ln) => ln >= 1 && ln <= cleaned.length)
       .sort((a, b) => a - b);
     let lo = 0;
-    while (lo < shifted.length && trimmed[shifted[lo] - 1].trim().length === 0) {
+    while (lo < sorted.length && cleaned[sorted[lo] - 1].trim().length === 0) {
       lo++;
     }
-    let hi = shifted.length;
-    while (hi > lo && trimmed[shifted[hi - 1] - 1].trim().length === 0) {
+    let hi = sorted.length;
+    while (hi > lo && cleaned[sorted[hi - 1] - 1].trim().length === 0) {
       hi--;
     }
-    trimmedSubRegions.set(name, new Set(shifted.slice(lo, hi)));
+    trimmedSubRegions.set(name, new Set(sorted.slice(lo, hi)));
   }
 
-  const dedented = dedentLines(trimmed);
+  const dedented = dedentLines(cleaned);
   return {
     code: dedented.join("\n"),
-    startLine: trimmed.length > 0 ? cleanedSourceLines[leadTrim] : firstSourceLine,
-    endLine: trimmed.length > 0 ? cleanedSourceLines[endExclusive - 1] : lastSourceLine,
+    startLine: cleaned.length > 0 ? cleanedSourceLines[0] : firstSourceLine,
+    endLine: cleaned.length > 0 ? cleanedSourceLines[cleaned.length - 1] : lastSourceLine,
     lineCount: dedented.length,
     subRegions: trimmedSubRegions,
     diagnostics,

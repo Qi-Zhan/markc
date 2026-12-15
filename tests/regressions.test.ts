@@ -665,3 +665,68 @@ test("unfenced algorithm preserves math and indentation, separates adjacent math
   assert.ok(mathBlock, "expected display math block");
   assert.doesNotThrow(() => katex.renderToString(mathBlock, { displayMode: true, throwOnError: true }));
 });
+
+test("code-ref collapses doubled blank lines around interior @region/@endregion markers", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(
+    path.join(cfg.rootDir, "demo.py"),
+    [
+      "# @region: outer",
+      "# @region: first",
+      "class A:",
+      "    pass",
+      "",
+      "",
+      "# @endregion: first",
+      "",
+      "",
+      "# @region: second",
+      "class B:",
+      "    pass",
+      "",
+      "",
+      "# @endregion: second",
+      "# @endregion: outer",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(cfg.rootDir, "doc.md"),
+    [
+      "---",
+      "id: doc",
+      "title: Demo",
+      "---",
+      "# Demo",
+      "",
+      '::code[@repo/demo.py#outer]{id="code-demo"}',
+      "",
+      'See :ref[A]{to="code-demo:first"} and :ref[B]{to="code-demo:second"}.',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const res = await compileProject({ ...cfg, repos: { repo: cfg.rootDir } });
+  assert.deepEqual(res.errors, []);
+
+  // Raw markdown should have at most 2 blank lines between class A and class B (never 4)
+  assert.equal(
+    res.rawMarkdown.doc.includes("class A:\n    pass\n\n\nclass B:\n    pass"),
+    true,
+    res.rawMarkdown.doc,
+  );
+  assert.equal(
+    res.rawMarkdown.doc.includes("\n\n\n\n"),
+    false,
+    res.rawMarkdown.doc,
+  );
+
+  // Sub-region symbols should point cleanly to lines 1-2 (A) and 5-6 (B)
+  const frag = JSDOM.fragment(res.pages[0].html);
+  const firstRef = frag.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#code-demo:first"]')!;
+  const secondRef = frag.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#code-demo:second"]')!;
+  assert.equal(firstRef.getAttribute("href"), "#code-demo:L1");
+  assert.equal(secondRef.getAttribute("href"), "#code-demo:L5");
+});
