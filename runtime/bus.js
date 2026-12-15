@@ -65,20 +65,9 @@
     return true;
   }
 
-  // --- Primitive 1: preview(symbolId, anchorEl, extraHtml?) ---
-  function preview(symbolId, anchorEl, extraHtml) {
-    const entry = symbolId ? symbols[symbolId] : null;
-    if (!entry && !extraHtml) return;
-
-    cancelHide();
-    const isFootnote = anchorEl.hasAttribute("data-footnote-ref");
-    card.classList.toggle("is-footnote", isFootnote);
-    card.innerHTML = (extraHtml || "") + (entry ? entry.previewHtml : "");
-
+  function positionCard(anchorEl, isFootnote) {
     card.style.left = "0px";
     card.style.top = "0px";
-    card.hidden = false;
-
     const cardW = card.offsetWidth;
     const cardH = card.offsetHeight;
     const rect = anchorEl.getBoundingClientRect();
@@ -103,6 +92,90 @@
 
     card.style.top = top + "px";
     card.style.left = left + "px";
+  }
+
+  // Render a static snapshot for both preview sizes. A shadow root keeps
+  // selectors, <use> and url(#...) local without stripping SVG identifiers.
+  function renderFigure(container, entry) {
+    const template = document.createElement("template");
+    template.innerHTML = entry.previewHtml;
+    const slot = template.content.querySelector(".markc-card-figure");
+    if (slot && entry.docId === currentDocId && entry.meta?.figureType === "diagram") {
+      const live = document.getElementById(entry.localId)?.querySelector(".markc-diagram-wrap > svg");
+      if (live) {
+        const clone = live.cloneNode(true);
+        clone.style.cssText += ";display:block;width:100%;height:auto;max-height:var(--figure-max-height)";
+        slot.replaceChildren();
+        slot.attachShadow({ mode: "open" }).appendChild(clone);
+      }
+    }
+    if (slot) slot.inert = true;
+    container.replaceChildren(template.content);
+  }
+
+  function canEnlarge(entry) {
+    return entry?.kind === "figure" && (entry.meta?.figureType === "diagram" || !!entry.meta?.fallback);
+  }
+
+  function openFigure(entry) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "markc-lightbox";
+    const zh = document.documentElement.lang.startsWith("zh");
+    dialog.setAttribute("aria-label", entry.title);
+    dialog.innerHTML = `<div class="markc-lightbox-panel">
+      <div class="markc-lightbox-actions">
+        <a>${zh ? "跳转到原图" : "Go to figure"} ↗</a>
+        <button type="button" autofocus aria-label="${zh ? "关闭" : "Close"}">×</button>
+      </div>
+      <div class="markc-lightbox-body"></div>
+    </div>`;
+    const link = dialog.querySelector("a");
+    link.href = entry.docId === currentDocId ? "#" + entry.localId : entry.url;
+    link.addEventListener("click", (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      ev.preventDefault();
+      dialog.close();
+      navigate(entry.id);
+    });
+    dialog.querySelector("button").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (ev) => {
+      if (ev.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    renderFigure(dialog.querySelector(".markc-lightbox-body"), entry);
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  // --- Primitive 1: preview(symbolId, anchorEl, extraHtml?) ---
+  function preview(symbolId, anchorEl, extraHtml) {
+    const entry = symbolId ? symbols[symbolId] : null;
+    if (!entry && !extraHtml) return;
+
+    cancelHide();
+    const isFootnote = anchorEl.hasAttribute("data-footnote-ref");
+    const isFigure = Boolean(entry && entry.kind === "figure" && !isFootnote);
+    card.classList.toggle("is-footnote", isFootnote);
+    card.classList.toggle("is-figure", isFigure);
+    if (isFigure && !extraHtml) {
+      renderFigure(card, entry);
+    } else {
+      card.innerHTML = (extraHtml || "") + (entry ? entry.previewHtml : "");
+    }
+
+    card.hidden = false;
+    positionCard(anchorEl, isFootnote);
+
+    const img = card.querySelector(".markc-card-figure img");
+    if (img && !img.complete) {
+      img.addEventListener(
+        "load",
+        () => {
+          if (!card.hidden && card.contains(img)) positionCard(anchorEl, isFootnote);
+        },
+        { once: true },
+      );
+    }
   }
 
   // --- Auto-reveal enclosing `<details>` or focused `::code` block before scrolling/highlighting ---
@@ -185,9 +258,18 @@
 
   function isInPlaceHighlightable(symbolId) {
     const entry = symbolId ? symbols[symbolId] : null;
+    if (!entry || entry.docId !== currentDocId) return false;
+    if (entry.kind === "figure") {
+      const targets = resolveTargets(symbolId);
+      if (targets.length !== 1) return false;
+      const rect = targets[0].getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) return false;
+      const visibleTop = Math.max(rect.top, 44);
+      const visibleBottom = Math.min(rect.bottom, window.innerHeight - 12);
+      const visibleH = Math.max(0, visibleBottom - visibleTop);
+      return visibleH >= Math.min(rect.height * 0.65, 260);
+    }
     if (
-      !entry ||
-      entry.docId !== currentDocId ||
       !entry.meta ||
       typeof entry.meta.lineOwner !== "string" ||
       !Array.isArray(entry.meta.lines) ||
@@ -386,12 +468,16 @@
       }
 
       if (symbolId) {
+        const entry = symbols[symbolId];
+        const enlarge = canEnlarge(entry) && typeof window.HTMLDialogElement?.prototype.showModal === "function";
+        if (enlarge) el.setAttribute("aria-haspopup", "dialog");
         if (el.getAttribute("role") === "link" && el.localName !== "a") {
           el.addEventListener("keydown", event => {
             if (event.target === el && event.key === "Enter") {
               event.preventDefault();
               hideCardNow();
-              navigate(symbolId);
+              if (enlarge) openFigure(entry);
+              else navigate(symbolId);
             }
           });
         }
@@ -405,9 +491,13 @@
           ) {
             return;
           }
-          const entry = symbols[symbolId];
           if (!entry) return;
           hideCardNow();
+          if (enlarge) {
+            ev.preventDefault();
+            openFigure(entry);
+            return;
+          }
           if (
             el.tagName.toLowerCase() !== "a" ||
             entry.docId === currentDocId ||
@@ -436,6 +526,7 @@
     if (
       revealed ||
       targets.length > 1 ||
+      first.classList.contains("markc-diagram-fig") ||
       first.classList.contains("line") ||
       first.classList.contains("markc-alg-line") ||
       first.id.startsWith("bib-")
@@ -444,7 +535,13 @@
       for (const el of targets) flashElement(el);
     }
   }
-  revealCurrentHash();
+  // Widget modules run after this script. Wait for their layout on initial figure jumps.
+  if (document.readyState === "loading" && location.hash &&
+      document.querySelector(".markc-diagram-fig:target")) {
+    document.addEventListener("DOMContentLoaded", revealCurrentHash, { once: true });
+  } else {
+    revealCurrentHash();
+  }
   window.addEventListener("hashchange", revealCurrentHash);
 
   // Fallback for browsers without ::details-content print support: expand references for print, then restore

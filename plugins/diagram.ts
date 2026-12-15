@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
+import { rawFigure, registerFigure } from "./figure.js";
 
 import { escapeHtml, extractText } from "../core/parser.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
@@ -71,10 +72,15 @@ export function diagramPlugin(): DocPlugin {
           continue;
         }
 
+        const diagramId: string = (attrs.id ?? "").trim();
+        const title: string = (attrs.title ?? "").trim();
+        registerFigure(ctx, { id: diagramId, title, src, figureType: "diagram" }, line);
+
         node.data = {
           ...node.data,
+          diagramId,
           diagramSrc: src,
-          diagramTitle: attrs.title ?? "",
+          diagramTitle: title,
           diagramSvg: svgContent.trim(),
         };
       }
@@ -116,6 +122,9 @@ export function diagramPlugin(): DocPlugin {
           return;
         }
 
+        const idAttr = node.data.diagramId
+          ? ` id="${escapeHtml(node.data.diagramId)}"`
+          : "";
         const title: string = node.data.diagramTitle ?? "";
         const caption = title
           ? `<figcaption>${escapeHtml(title)}</figcaption>`
@@ -123,7 +132,7 @@ export function diagramPlugin(): DocPlugin {
 
         parent.children[index] = {
           type: "html",
-          value: `<figure class="markc-widget markc-diagram-fig"><div class="markc-diagram-wrap">${node.data.diagramSvg}</div>${caption}</figure>`,
+          value: `<figure class="markc-widget markc-diagram-fig"${idAttr}><div class="markc-diagram-wrap">${node.data.diagramSvg}</div>${caption}</figure>`,
         };
       });
     },
@@ -139,16 +148,9 @@ export function diagramPlugin(): DocPlugin {
           return;
         }
 
-        parent.children[index] = {
-          type: "paragraph",
-          children: [
-            {
-              type: "image",
-              url: node.data.diagramSrc,
-              alt: node.data.diagramTitle || path.basename(node.data.diagramSrc, ".svg"),
-            },
-          ],
-        };
+        const nodes = rawFigure(node.data.diagramId, node.data.diagramSrc, node.data.diagramTitle);
+        parent.children.splice(index, 1, ...nodes);
+        return index + nodes.length;
       });
     },
   };

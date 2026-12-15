@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
+import { rawFigure, registerFigure } from "./figure.js";
 
 import { escapeHtml, extractText } from "../core/parser.js";
 import type { DocContext, DocPlugin } from "../core/types.js";
@@ -103,14 +104,22 @@ export function widgetPlugin(): DocPlugin {
           }
         }
 
+        const widgetId = (attrs.id ?? "").trim();
+        const widgetTitle = (attrs.title ?? "").trim();
+        const widgetAlt = (attrs.alt ?? widgetTitle).trim();
+
+        registerFigure(ctx, {
+          id: widgetId, title: widgetTitle, alt: widgetAlt, src, fallback, figureType: "widget",
+        }, line);
+
         node.data = {
           ...node.data,
           widgetSrc: src,
           widgetFallback: fallback ?? "",
           widgetTarget: attrs.target?.trim() ?? "",
-          widgetTitle: attrs.title ?? "",
-          widgetAlt: attrs.alt ?? attrs.title ?? "",
-          widgetId: attrs.id ?? "",
+          widgetTitle,
+          widgetAlt,
+          widgetId,
           widgetAttrs: extraAttrs,
         };
       }
@@ -185,24 +194,9 @@ export function widgetPlugin(): DocPlugin {
           return;
         }
 
-        const fallback: string = node.data.widgetFallback ?? "";
-        if (!fallback) {
-          parent.children.splice(index, 1);
-          return index;
-        }
-
-        parent.children[index] = {
-          type: "paragraph",
-          children: [
-            {
-              type: "image",
-              url: fallback,
-              alt:
-                node.data.widgetAlt ||
-                path.basename(fallback, path.extname(fallback)),
-            },
-          ],
-        };
+        const nodes = rawFigure(node.data.widgetId, node.data.widgetFallback, node.data.widgetAlt || node.data.widgetTitle);
+        parent.children.splice(index, 1, ...nodes);
+        return index + nodes.length;
       });
     },
   };

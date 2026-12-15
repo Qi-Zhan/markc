@@ -730,3 +730,164 @@ test("code-ref collapses doubled blank lines around interior @region/@endregion 
   assert.equal(firstRef.getAttribute("href"), "#code-demo:L1");
   assert.equal(secondRef.getAttribute("href"), "#code-demo:L5");
 });
+
+test("figure refs highlight in place, isolate SVG previews and open static lightboxes before navigation", async t => {
+  const cfg = await project(t);
+  await fs.mkdir(path.join(cfg.rootDir, "assets"), { recursive: true });
+  await fs.writeFile(
+    path.join(cfg.rootDir, "assets/fig.svg"),
+    '<svg id="plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><style>#plot #inner-box {fill: blue}</style><rect id="inner-box" width="100" height="40"/></svg>\n',
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(cfg.rootDir, "assets/w.js"),
+    "export default function() {}\n",
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(cfg.rootDir, "doc.md"),
+    [
+      "---",
+      "id: doc",
+      "title: Figures",
+      "---",
+      "# Figures",
+      "",
+      '::diagram[assets/fig.svg]{id="fig-diag" title="Diagram A"}',
+      "",
+      '::widget[assets/w.js]{id="fig-wid" fallback="assets/fig.svg" alt="Widget B"}',
+      "",
+      'See :ref[上图 A]{to="fig-diag"} and :ref[上图 B]{to="fig-wid"}.',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const res = await compileProject(cfg);
+  assert.deepEqual(res.errors, []);
+
+  const page = res.pages[0];
+  assert.equal(page.symbols["doc#fig-diag"]?.kind, "figure");
+  assert.equal(page.symbols["doc#fig-wid"]?.kind, "figure");
+  const dom = new JSDOM(
+    `<!doctype html><html><body>${page.html}<script id="markc-page-data" type="application/json">${JSON.stringify({
+      docId: page.docId,
+      symbols: page.symbols,
+    })}</script></body></html>`,
+    { url: "https://example.test/doc.html", runScripts: "outside-only" },
+  );
+  const win = dom.window;
+  t.after(() => win.close());
+  // jsdom has no modal dialog implementation.
+  win.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  win.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new win.Event("close"));
+  };
+  const doc = win.document;
+  (win as any).innerHeight = 800;
+  (win as any).innerWidth = 1200;
+  (win as any).CSS = { escape: (s: string) => s.replace(/([^a-zA-Z0-9_-])/g, "\\$1") };
+
+  const busSrc = await fs.readFile(new URL("../runtime/bus.js", import.meta.url), "utf8");
+  win.eval(busSrc);
+
+  const diagFig = doc.getElementById("fig-diag")!;
+  const widFig = doc.getElementById("fig-wid")!;
+  diagFig.scrollIntoView = () => {};
+  widFig.scrollIntoView = () => {};
+
+  const diagRef = doc.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#fig-diag"]')!;
+  const widRef = doc.querySelector<HTMLAnchorElement>('a[data-markc-ref="doc#fig-wid"]')!;
+  const card = doc.querySelector<HTMLElement>(".markc-hover-card")!;
+
+  // 1. Visible diagram -> in-place highlight without popping HoverCard
+  diagFig.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 320, left: 40, right: 640, width: 600, height: 220, x: 40, y: 100, toJSON() {} }) as DOMRect;
+  diagRef.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: true }));
+  assert.equal(card.hidden, true);
+  assert.ok(diagFig.classList.contains("markc-highlighted"));
+  diagRef.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: true }));
+  assert.ok(!diagFig.classList.contains("markc-highlighted"));
+
+  // 2. Scrolled off-screen diagram -> pops .is-figure HoverCard with isolated SVG identifiers
+  diagFig.getBoundingClientRect = () =>
+    ({ top: -500, bottom: -280, left: 40, right: 640, width: 600, height: 220, x: 40, y: -500, toJSON() {} }) as DOMRect;
+  diagRef.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(card.hidden, false);
+  assert.ok(card.classList.contains("is-figure"));
+  const shadow = card.querySelector(".markc-card-figure")!.shadowRoot!;
+  assert.ok(shadow.querySelector("svg#plot #inner-box"));
+  assert.equal(doc.querySelectorAll("#inner-box").length, 1);
+  assert.equal(card.querySelector("#inner-box"), null);
+  diagRef.dispatchEvent(new win.MouseEvent("mouseleave", { bubbles: true }));
+
+  // 3. Scrolled off-screen widget -> pops .is-figure HoverCard with fallback <img>
+  widFig.getBoundingClientRect = () =>
+    ({ top: -500, bottom: -280, left: 40, right: 640, width: 600, height: 220, x: 40, y: -500, toJSON() {} }) as DOMRect;
+  widRef.dispatchEvent(new win.MouseEvent("mouseenter", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(card.hidden, false);
+  assert.ok(card.classList.contains("is-figure"));
+  assert.equal(card.querySelector(".markc-card-figure img")?.getAttribute("src"), "assets/fig.svg");
+
+  // 4. A plain click opens a static preview without changing the hash.
+  diagRef.click();
+  const dialog = doc.querySelector("dialog[open]")!;
+  assert.ok(dialog.querySelector(".markc-card-figure")!.shadowRoot!.querySelector("svg#plot"));
+  assert.equal(card.hidden, true);
+  dialog.querySelector("button")!.click();
+  assert.equal(win.location.hash, "");
+  assert.equal(doc.querySelector("dialog[open]"), null);
+
+  // 5. The widget uses its fallback. Only the explicit jump flashes the original.
+  widRef.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  assert.equal(doc.querySelector("dialog img")?.getAttribute("src"), "assets/fig.svg");
+  assert.equal(doc.querySelector("dialog [data-markc-widget]"), null);
+  assert.equal(win.location.hash, "");
+  doc.querySelector<HTMLAnchorElement>("dialog a")!.click();
+  assert.equal(win.location.hash, "#fig-wid");
+  assert.ok(widFig.classList.contains("markc-flash"));
+});
+
+test("local and cross-page figure refs have Raw anchors and cross-page hashes flash", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "plot.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  await fs.writeFile(path.join(cfg.rootDir, "w.js"), "");
+  await fs.writeFile(path.join(cfg.rootDir, "a.md"), '# A\n\n:ref[plot]{to="b#fig"}');
+  await fs.writeFile(path.join(cfg.rootDir, "b.md"), [
+    "# B",
+    '::diagram[plot.svg]{id="fig"}',
+    '::widget[w.js]{id="demo" fallback="plot.svg"}',
+    '::widget[w.js]{id="no-img" title="Live demo"}',
+    ':ref[demo] :ref[no-img]',
+  ].join("\n\n"));
+  const res = await compileProject(cfg);
+  assert.deepEqual(res.errors, []);
+  assert.ok(res.rawMarkdown.a.includes("(b.md#fig)"));
+  for (const id of ["fig", "demo", "no-img"]) {
+    assert.ok(res.rawMarkdown.b.includes(`<a id="${id}"></a>`));
+  }
+  assert.ok(res.rawMarkdown.b.includes("(#demo)"));
+  assert.equal(res.rawMarkdown.b.match(/!\[plot\]\(plot.svg\)/g)?.length, 2);
+  const [a, b] = res.pages;
+  assert.ok(a.html.includes('href="b.html#fig"'));
+  // No local reference to #fig on page B: navigation must also work without a symbol there.
+  const dom = new JSDOM(`${b.html}<script type="application/json" id="markc-page-data">${JSON.stringify({
+    docId: b.docId, symbols: b.symbols,
+  })}</script>`, { url: "https://example.test/b.html#fig", runScripts: "outside-only" });
+  const win = dom.window;
+  t.after(() => win.close());
+  const fig = win.document.getElementById("fig")!;
+  let scrolled = false;
+  fig.scrollIntoView = () => { scrolled = true; };
+  win.eval(await fs.readFile(new URL("../runtime/bus.js", import.meta.url), "utf8"));
+  assert.ok(scrolled);
+  assert.ok(fig.classList.contains("markc-flash"));
+  const bare = win.document.getElementById("no-img")!;
+  bare.scrollIntoView = () => {};
+  win.document.querySelector<HTMLAnchorElement>('a[href="#no-img"]')!.click();
+  assert.equal(win.location.hash, "#no-img");
+  assert.equal(win.document.querySelector("dialog"), null);
+});

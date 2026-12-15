@@ -85,7 +85,9 @@ markc build              # 完整构建，输出到 outDir
 ### 内联 SVG 架构图与对照高亮
 
 ```markdown
-::diagram[assets/qwen3-arch.svg]{title="架构对比"}
+::diagram[assets/qwen3-arch.svg]{id="fig-arch" title="架构对比"}
+
+见:ref[架构图]{to="fig-arch"}。
 ```
 
 - **点击跳转**：在 SVG 元素上添加 `data-markc-ref="rmsnorm"`，构建期自动校验目标存在性，网页端点击即可跳转到对应章节。
@@ -132,10 +134,16 @@ end for
 ### 自定义交互组件
 
 ```markdown
-::widget[assets/demo.js]{fallback="assets/demo.svg" title="交互演示"}
+::widget[assets/demo.js]{id="fig-demo" fallback="assets/demo.svg" title="交互演示"}
 ```
 
 网页端加载 `assets/demo.js` 挂载交互界面，Raw Markdown 导出自动降级为 `fallback` 静态图。
+
+### 图引用
+
+给 `::diagram` 或 `::widget` 加上 `id` 后，可以用 `:ref[上图]{to="fig-demo"}` 引用，也可以用 `:ref[架构图]{to="model#fig-arch"}` 跨章引用。
+
+悬停时，视口内的图会原地高亮，离屏或跨章的图会显示缩略图。单击引用打开静态大图，按 Esc 或点弹窗外关闭，选择「跳转到原图」回到正文。交互组件只在正文运行，没有 `fallback` 时直接跳转。Raw Markdown 保留图锚点，没配静态图的组件用文字占位。
 
 ## 配置项参考
 

@@ -20,6 +20,7 @@ export type SymbolKind =
   | "bib"
   | "chart-point"
   | "callout"
+  | "figure"
   | "custom";
 
 export interface SymbolEntry {
