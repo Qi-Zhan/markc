@@ -55,9 +55,12 @@ function renderTocToggleBtn(isZh: boolean): string {
 </button>`;
 }
 
-const TOC_CLOSE_BTN = `<button class="markc-icon-btn markc-toc-close" id="markc-toc-close" type="button" aria-label="Close table of contents">
+function renderTocCloseBtn(isZh: boolean): string {
+  const label = isZh ? "关闭目录" : "Close table of contents";
+  return `<button class="markc-icon-btn markc-toc-close" id="markc-toc-close" type="button" aria-label="${label}">
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
 </button>`;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MARKC_ROOT = path.resolve(__dirname, "..");
@@ -263,7 +266,7 @@ export async function renderStaticSite(
 }
 
 /** Renders the optional TOC produced by `tocPlugin` (`page.widgets["toc"]`). */
-function renderTocWidget(page: WebPageIR): string {
+function renderTocWidget(page: WebPageIR, isZh: boolean): string {
   const tocWidget = page.widgets["toc"] as
     | { minDepth?: number; items?: TocItem[] }
     | undefined;
@@ -279,10 +282,13 @@ function renderTocWidget(page: WebPageIR): string {
     })
     .join("");
 
-  return `<aside class="markc-toc" id="markc-toc" aria-label="Table of contents">
+  const heading = isZh ? "目录" : "Contents";
+  const ariaLabel = isZh ? "目录" : "Table of contents";
+
+  return `<aside class="markc-toc" id="markc-toc" aria-label="${ariaLabel}">
     <div class="markc-toc-header">
-      <span class="markc-toc-title">Contents</span>
-      ${TOC_CLOSE_BTN}
+      <span class="markc-toc-title">${heading}</span>
+      ${renderTocCloseBtn(isZh)}
     </div>
     <ul>${listHtml}</ul>
   </aside>`;
@@ -334,7 +340,7 @@ function buildPageHtml(
   const isZh = site.lang.toLowerCase().startsWith("zh");
   const navActions = renderNavActions(site);
 
-  const tocHtml = renderTocWidget(page);
+  const tocHtml = renderTocWidget(page, isZh);
   const pagerHtml = renderPagePager(page, allPages, isZh);
   const hasToc = Boolean(tocHtml);
   const shellClass = hasToc ? "markc-shell" : "markc-shell is-single";

@@ -379,6 +379,13 @@ body[data-toc-collapsed="true"] .markc-toc {
   color: var(--muted-faint);
 }
 
+html[lang^="zh"] .markc-toc-title {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0.04em;
+}
+
 .markc-toc-close {
   display: none;
 }
