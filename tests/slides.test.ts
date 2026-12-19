@@ -468,6 +468,33 @@ async function buildDeck(t: TestContext, body: string, files: Record<string, str
   };
 }
 
+test("shortcut help accepts both question marks and Shift+Slash without toggling on repeat", async t => {
+  const open = await buildDeck(t, "# Cover");
+  const { win, doc } = await open();
+  const modal = doc.getElementById("markc-help-modal")!;
+  const press = (init: KeyboardEventInit, target: HTMLElement = doc.body) => {
+    target.dispatchEvent(new win.KeyboardEvent("keydown", { ...init, bubbles: true }));
+  };
+
+  for (const key of [
+    { key: "?" },
+    { key: "？" },
+    { key: "/", code: "Slash", shiftKey: true },
+    { key: "Process", code: "Slash", shiftKey: true },
+  ]) {
+    press(key);
+    assert.equal(modal.hidden, false, key.key);
+    press({ ...key, repeat: true });
+    assert.equal(modal.hidden, false, "holding the shortcut keeps help open");
+    press(key);
+    assert.equal(modal.hidden, true);
+  }
+
+  press({ key: "?", ctrlKey: true });
+  press({ key: "？" }, doc.body.appendChild(doc.createElement("input")));
+  assert.equal(modal.hidden, true);
+});
+
 test("printing gives each slide its own page box and restores the live deck", async t => {
   const open = await buildDeck(t, [
     "# Cover", "", "---", "", "## Results {#results}", "",

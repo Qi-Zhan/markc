@@ -424,18 +424,26 @@
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
 
-    if (helpModal && !helpModal.hidden) {
-      if (ev.key === "Escape" || ev.key === "?") {
-        ev.preventDefault();
-        setHelp(false);
-      }
-      return;
-    }
-
     if (blackoutEl && !blackoutEl.hidden) {
       if (ev.key === "b" || ev.key === "B" || ev.key === "Escape" || ev.key === " ") {
         ev.preventDefault();
         toggleBlackout(false);
+      }
+      return;
+    }
+
+    // Some input methods report a full-width character or "Process" for Shift+/.
+    const helpKey = ev.key === "?" || ev.key === "？" || (ev.shiftKey && ev.code === "Slash");
+    if (helpModal && helpKey) {
+      ev.preventDefault();
+      if (!ev.repeat) setHelp(helpModal.hidden);
+      return;
+    }
+
+    if (helpModal && !helpModal.hidden) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        setHelp(false);
       }
       return;
     }
@@ -563,10 +571,6 @@
           ev.preventDefault();
           toggleNotes();
         }
-        break;
-      case "?":
-        ev.preventDefault();
-        setHelp(true);
         break;
     }
   });
