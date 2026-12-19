@@ -14,7 +14,7 @@ import type { MarkcConfig } from "../core/types.js";
 const eventsPath = "/__markc/events";
 
 function reloadScript(version: string) {
-  return `<script>(() => {
+  return `<script data-markc-serve>(() => {
     const events = new EventSource("${eventsPath}");
     events.onmessage = event => {
       if (event.data !== "${version}") {

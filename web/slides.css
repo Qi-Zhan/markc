@@ -1,0 +1,1266 @@
+/* ==========================================================================
+   markc Slides Theme (`web/slides.css`)
+   JYY-inspired academic lecture slide aesthetic:
+   - Pure white projection canvas with a crisp 1.5px thin border (no heavy shadows)
+   - High-legibility projection typography: Sans headings, Serif body, KaiTi quotes/author
+   - Full-width Nanjing-purple (#6a005f) underline under H2 & purple centered cover quotes
+   - Bug-free CSS Grid columns, SVG/chart containment, dark mode, overview, reading view, & PDF
+   ========================================================================== */
+
+:root {
+  --slide-width: 1280px;
+  --slide-height: 720px;
+  --slide-scale: 1;
+  --slide-purple: rgb(106, 0, 95);
+  --slide-purple-soft: rgba(106, 0, 95, 0.08);
+  --slide-backdrop: #ffffff;
+  --slide-card-bg: #ffffff;
+  --slide-frame-border: #dddddd;
+  --slide-fg: #222222;
+  --slide-muted: #555555;
+  --slide-code-bg: #f3f4f6;
+  --slide-font-heading: "Lato", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", sans-serif;
+  --slide-font-body: "Source Serif 4", "Source Serif Pro", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --slide-font-quote: "Kaiti SC", "STKaiti", "KaiTi", "FangSong", Georgia, serif;
+}
+
+[data-theme="dark"] {
+  --slide-purple: #d896ff;
+  --slide-purple-soft: rgba(216, 150, 255, 0.14);
+  --slide-backdrop: #0d0f14;
+  --slide-card-bg: #12151c;
+  --slide-frame-border: #2a303c;
+  --slide-fg: #eceef2;
+  --slide-muted: #a3aab8;
+  --slide-code-bg: #1b202b;
+}
+
+body.markc-slides-mode {
+  --accent: var(--slide-purple);
+  --accent-hover: var(--slide-purple);
+  --accent-soft: var(--slide-purple-soft);
+  margin: 0;
+  background: var(--slide-backdrop);
+  color: var(--slide-fg);
+  font-family: var(--slide-font-body);
+  overflow: hidden;
+  min-height: 100vh;
+}
+
+/* Inline color helpers (JYY convention) */
+.markc-slide red { color: #c62828; }
+.markc-slide green { color: #2e7d32; }
+.markc-slide blue { color: #1565c0; }
+[data-theme="dark"] .markc-slide red { color: #ff7b72; }
+[data-theme="dark"] .markc-slide green { color: #7ee787; }
+[data-theme="dark"] .markc-slide blue { color: #79c0ff; }
+
+/* --- Presentation Viewport & Scaled Stage --- */
+body.markc-slides-mode[data-slide-view="present"] .markc-slides-viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 22px 38px;
+  overflow: hidden;
+}
+
+body.markc-slides-mode[data-slide-view="present"]:fullscreen .markc-slides-viewport,
+body.markc-slides-mode[data-slide-view="present"].is-fullscreen .markc-slides-viewport {
+  padding: 0;
+  background: var(--slide-card-bg);
+}
+
+/* Stationary JYY outer frame — slides glide cleanly inside this clipped stage */
+body.markc-slides-mode[data-slide-view="present"] .markc-deck {
+  position: relative;
+  width: var(--slide-width);
+  height: var(--slide-height);
+  flex: none;
+  transform: scale(var(--slide-scale));
+  transform-origin: center center;
+  background: var(--slide-card-bg);
+  border: 1.5px solid var(--slide-frame-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+body.markc-slides-mode[data-slide-view="present"].is-fullscreen .markc-deck {
+  border: none;
+  border-radius: 0;
+}
+
+/* Reveal.js-inspired directional GPU slide transitions */
+body.markc-slides-mode[data-slide-view="present"] .markc-slide {
+  position: absolute;
+  inset: 0;
+  width: var(--slide-width);
+  height: var(--slide-height);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(100%, 0, 0);
+  transition:
+    transform 360ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    opacity 320ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    visibility 0s linear 360ms;
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-slide:not(.is-far) {
+  will-change: transform, opacity;
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-slide.is-past {
+  transform: translate3d(-100%, 0, 0);
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-slide.is-future {
+  transform: translate3d(100%, 0, 0);
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 360ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    opacity 320ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    visibility 0s linear 0s;
+  z-index: 2;
+}
+
+/* Optional frontmatter `transition: fade` / `transition: none` */
+body.markc-slides-mode[data-slide-view="present"][data-slide-transition="fade"] .markc-slide,
+body.markc-slides-mode[data-slide-view="present"][data-slide-transition="fade"] .markc-slide.is-past,
+body.markc-slides-mode[data-slide-view="present"][data-slide-transition="fade"] .markc-slide.is-future {
+  transform: translate3d(0, 0, 0);
+}
+
+body.markc-slides-mode[data-slide-view="present"][data-slide-transition="none"] .markc-slide,
+body.markc-slides-mode.no-transition .markc-slide {
+  transition: none !important;
+}
+
+/* --- Slide Inner Surface --- */
+.markc-slide-inner {
+  width: 100%;
+  height: 100%;
+  background: var(--slide-card-bg);
+  padding: 36px 52px 34px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  text-align: left;
+}
+
+/* --- Content Slide Top Header (Full-Width Purple Rule) --- */
+.markc-slide-head {
+  flex: none;
+  margin-bottom: 22px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--slide-purple);
+}
+
+.markc-slide-head h2 {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-family: var(--slide-font-heading);
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: normal;
+  color: var(--slide-fg);
+}
+
+.markc-slide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.markc-slide-body::-webkit-scrollbar,
+.markc-slide pre::-webkit-scrollbar,
+.markc-slide .markc-code-pre::-webkit-scrollbar,
+.markc-slide .katex-display::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hide article heading anchor icons inside slides */
+.markc-slide .markc-heading-link {
+  display: none;
+}
+
+/* --- Cover / Section / Center Slide Variants --- */
+.markc-slide.is-cover .markc-slide-body,
+.markc-slide.is-section .markc-slide-body,
+.markc-slide.is-center .markc-slide-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.markc-slide.is-cover h1,
+.markc-slide.is-section h1,
+.markc-slide.is-center h1 {
+  margin: 0 0 8px;
+  font-family: var(--slide-font-heading);
+  font-size: 62px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: normal;
+  color: var(--slide-fg);
+  max-width: 1060px;
+}
+
+.markc-slide.is-cover blockquote,
+.markc-slide.is-section blockquote,
+.markc-slide.is-center blockquote {
+  border-left: none;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 8px 0 0;
+  text-align: center;
+  color: var(--slide-purple);
+  font-family: var(--slide-font-quote);
+  max-width: 960px;
+}
+
+.markc-slide.is-cover blockquote p,
+.markc-slide.is-section blockquote p,
+.markc-slide.is-center blockquote p {
+  font-family: var(--slide-font-quote);
+  font-size: 32px;
+  line-height: 1.5;
+  color: var(--slide-purple);
+}
+
+.markc-slide.is-cover blockquote a,
+.markc-slide.is-section blockquote a,
+.markc-slide.is-center blockquote a {
+  color: inherit;
+}
+
+/* Author & Affiliation Block (JYY KaiTi style) */
+.markc-slide-cover-meta {
+  margin-top: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--slide-font-quote);
+}
+
+.markc-slide-subtitle {
+  margin: 0;
+  font-family: var(--slide-font-quote);
+  font-size: 28px;
+  color: var(--slide-purple);
+  max-width: 920px;
+}
+
+.markc-slide-byline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--slide-font-quote);
+  font-size: 26px;
+  color: var(--slide-fg);
+}
+
+.markc-slide-byline a {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.markc-slide-byline a:hover {
+  color: var(--slide-purple);
+  border-bottom-color: var(--slide-purple);
+}
+
+.markc-slide-sep {
+  color: var(--slide-muted);
+}
+
+.markc-slide-date {
+  color: var(--slide-muted);
+  font-size: 22px;
+}
+
+.markc-slide-affiliations {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 28px;
+  margin-top: 8px;
+}
+
+.markc-slide-aff {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--slide-fg);
+  font-family: var(--slide-font-quote);
+  font-size: 24px;
+  text-decoration: none;
+}
+
+.markc-slide-aff-logo {
+  height: 40px;
+  width: auto;
+  max-height: 40px !important;
+  margin: 0 !important;
+  object-fit: contain;
+}
+
+/* --- Projection Typography (JYY proportions) --- */
+.markc-slide p {
+  font-family: var(--slide-font-body);
+  font-size: 29px;
+  line-height: 1.5;
+  margin: 0 0 14px;
+  color: var(--slide-fg);
+}
+
+.markc-slide p:last-child {
+  margin-bottom: 0;
+}
+
+.markc-slide h3 {
+  font-family: var(--slide-font-heading);
+  font-size: 31px;
+  font-weight: 500;
+  margin: 16px 0 10px;
+  color: var(--slide-fg);
+}
+
+.markc-slide h3:first-child {
+  margin-top: 0;
+}
+
+.markc-slide h4 {
+  font-family: var(--slide-font-heading);
+  font-size: 26px;
+  font-weight: 500;
+  margin: 14px 0 8px;
+  color: var(--slide-fg);
+}
+
+.markc-slide ul,
+.markc-slide ol {
+  font-family: var(--slide-font-body);
+  font-size: 29px;
+  line-height: 1.48;
+  margin: 0 0 14px;
+  padding-left: 1.35em;
+}
+
+.markc-slide li {
+  margin: 0;
+}
+
+.markc-slide li + li {
+  margin-top: 10px;
+}
+
+.markc-slide li > ul,
+.markc-slide li > ol {
+  font-size: 25px;
+  margin: 6px 0 2px;
+  color: var(--slide-muted);
+}
+
+.markc-slide blockquote {
+  margin: 12px 0 16px;
+  padding: 4px 0 4px 18px;
+  border-left: 3px solid var(--slide-purple);
+  color: var(--slide-fg);
+}
+
+.markc-slide blockquote p,
+.markc-slide blockquote li {
+  font-family: var(--slide-font-quote);
+  font-size: 28px;
+  line-height: 1.5;
+  color: var(--slide-fg);
+}
+
+.markc-slide a {
+  color: var(--slide-purple);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--slide-purple) 38%, transparent);
+}
+
+.markc-slide a:hover {
+  border-bottom-color: var(--slide-purple);
+}
+
+/* In-slide `***` acts as generous vertical spacer / subtle rule */
+.markc-slide hr {
+  border: none;
+  border-top: 1px solid var(--slide-frame-border);
+  margin: 18px 0;
+}
+
+.markc-slide code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  background: var(--slide-code-bg);
+  padding: 0.08em 0.34em;
+  border-radius: 4px;
+}
+
+/* --- Code Blocks, Algorithms, Callouts, Tables, Charts, & Diagrams --- */
+.markc-slide .markc-code,
+.markc-slide .markc-fenced {
+  margin: 10px 0 14px;
+}
+
+.markc-slide .markc-code-pre,
+.markc-slide pre {
+  font-size: 20px;
+  line-height: 1.48;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--slide-code-bg) !important;
+  border: 1px solid var(--slide-frame-border);
+  border-radius: 8px;
+  padding: 14px 18px;
+}
+
+.markc-slide .markc-code {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.markc-slide .markc-code .markc-code-header {
+  background: var(--slide-code-bg);
+  border-color: var(--slide-frame-border);
+  font-size: 13.5px;
+  padding: 6px 14px;
+}
+
+.markc-slide .markc-code .markc-code-pre {
+  background: var(--slide-card-bg) !important;
+  border-color: var(--slide-frame-border);
+  border-top: none;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  padding: 10px 0;
+}
+
+.markc-slide .markc-col .markc-code-pre,
+.markc-slide .markc-col pre {
+  font-size: 16.5px;
+  line-height: 1.46;
+}
+
+/* Crisp slide-tuned line highlight (high contrast for projection, no muddy dim fog) */
+.markc-slide .markc-highlighted {
+  background: var(--slide-purple-soft);
+}
+
+.markc-slide .markc-code .line.markc-highlighted,
+.markc-slide .markc-alg-line.markc-highlighted {
+  background: var(--slide-purple-soft);
+  box-shadow: inset 3px 0 0 var(--slide-purple);
+}
+
+.markc-slide .markc-code .line.markc-highlighted::before {
+  color: var(--slide-purple);
+}
+
+.markc-slide .markc-code:has(.line.markc-highlighted) .line:not(.markc-highlighted),
+.markc-slide .markc-algorithm:has(.markc-alg-line.markc-highlighted) .markc-alg-line:not(.markc-alg-line.markc-highlighted) {
+  opacity: 0.72;
+}
+
+.markc-slide .markc-algorithm {
+  margin: 8px 0 12px;
+  font-size: 21px;
+}
+
+.markc-slide .markc-alg-header {
+  font-family: var(--slide-font-heading);
+  font-size: 21px;
+  padding: 8px 14px;
+}
+
+.markc-slide .markc-alg-line {
+  font-size: 20px;
+  line-height: 1.5;
+}
+
+.markc-slide .markc-callout {
+  margin: 14px 0;
+  padding: 14px 18px;
+}
+
+.markc-slide .markc-callout-title {
+  font-family: var(--slide-font-heading);
+  font-size: 22px;
+}
+
+.markc-slide .markc-callout p,
+.markc-slide .markc-callout li {
+  font-size: 22px;
+  line-height: 1.5;
+}
+
+.markc-slide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--slide-font-body);
+  font-size: 24px;
+  margin: 10px 0 14px;
+}
+
+.markc-slide th {
+  font-family: var(--slide-font-heading);
+  font-weight: 600;
+  background: var(--slide-code-bg);
+}
+
+.markc-slide th,
+.markc-slide td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--slide-frame-border);
+}
+
+.markc-slide .katex {
+  font-size: 100%;
+}
+
+.markc-slide .katex-display {
+  margin: 14px 0;
+  font-size: 1.05em;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.markc-slide img,
+.markc-slide .markc-diagram-wrap > svg {
+  max-width: 100%;
+  max-height: 500px;
+  width: auto;
+  height: auto;
+  display: block;
+  margin-inline: auto;
+  object-fit: contain;
+}
+
+.markc-slide .markc-widget {
+  margin: 8px 0;
+}
+
+.markc-slide .markc-widget figcaption {
+  font-family: var(--slide-font-quote);
+  font-size: 19px;
+  color: var(--slide-muted);
+  margin-top: 8px;
+}
+
+.markc-slide-body > .markc-widget:last-child {
+  margin-bottom: 0;
+}
+
+/* Fit vector figures into the space left by prose, legend and caption.
+   Observable Plot adds an inner figure only for charts with a legend. */
+.markc-slide.is-content .markc-slide-body:has(> .markc-widget:not(.markc-interactive-widget)),
+.markc-slide-body > .markc-widget:not(.markc-interactive-widget),
+.markc-slide-body > .markc-widget .markc-plot-wrap > figure {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Keep figures legible on overfull slides and let the preview report overflow. */
+.markc-slide-body > .markc-widget:not(.markc-interactive-widget) {
+  min-height: 200px;
+}
+
+.markc-slide-body > .markc-widget .markc-diagram-wrap,
+.markc-slide-body > .markc-widget .markc-plot-wrap {
+  min-height: 0;
+}
+
+.markc-slide-body > .markc-widget .markc-plot-wrap > figure {
+  height: 100%;
+}
+
+.markc-slide-body > .markc-widget .markc-diagram-wrap > svg,
+.markc-slide-body > .markc-widget .markc-plot-wrap > svg,
+.markc-slide-body > .markc-widget .markc-plot-wrap > figure > svg {
+  min-height: 0;
+  max-height: 100%;
+}
+
+/* References slide */
+.markc-slide.is-references .markc-references {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.markc-slide.is-references .markc-references-summary {
+  display: none;
+}
+
+.markc-slide.is-references .markc-references ol {
+  font-size: 21px;
+  line-height: 1.55;
+  padding-left: 0;
+}
+
+.markc-slide.is-references .markc-references li {
+  margin: 10px 0;
+}
+
+/* --- Multi-column Layout inside Slides --- */
+.markc-slide .markc-columns {
+  --markc-col-gap: 32px;
+  margin: 6px 0 10px;
+}
+
+/* Tighten text slightly inside multi-column layouts so two columns stay crisp */
+.markc-slide .markc-col p,
+.markc-slide .markc-col ul,
+.markc-slide .markc-col ol {
+  font-size: 25px;
+  line-height: 1.48;
+}
+
+.markc-slide .markc-col table {
+  font-size: 21px;
+}
+
+/* --- Incremental Reveal Steps (`::pause`) --- */
+.markc-slide .markc-step {
+  margin-top: 14px;
+}
+
+.markc-slide .markc-step:not(:last-child) {
+  margin-bottom: 14px;
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-step {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  pointer-events: none;
+  transition:
+    opacity 240ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    transform 240ms cubic-bezier(0.26, 0.86, 0.44, 0.985),
+    visibility 240ms;
+  will-change: transform, opacity;
+}
+
+body.markc-slides-mode[data-slide-view="present"]:not(.is-overview) .markc-step:not(.is-revealed) {
+  visibility: hidden;
+}
+
+body.markc-slides-mode[data-slide-view="present"] .markc-step.is-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+/* --- Direct Slide Jump Toast (`12` + `Enter`) & Shortcut Help (`?`) --- */
+.markc-jump-toast {
+  position: fixed;
+  top: 22px;
+  right: 24px;
+  z-index: 80;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: var(--slide-card-bg);
+  border: 1.5px solid var(--slide-purple);
+  color: var(--slide-purple);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.markc-jump-toast[hidden] {
+  display: none;
+}
+
+.markc-help-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: rgba(0, 0, 0, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.markc-help-modal[hidden] {
+  display: none;
+}
+
+.markc-help-panel {
+  width: min(460px, 100%);
+  background: var(--slide-card-bg);
+  border: 1px solid var(--slide-frame-border);
+  border-radius: 10px;
+  padding: 20px 24px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+  font-family: var(--slide-font-heading);
+}
+
+.markc-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--slide-purple);
+}
+
+.markc-help-head strong {
+  font-size: 16px;
+  color: var(--slide-fg);
+}
+
+.markc-help-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.markc-help-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  color: var(--slide-muted);
+}
+
+.markc-help-list kbd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--slide-frame-border);
+  background: var(--slide-code-bg);
+  color: var(--slide-fg);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.markc-slides-mode .markc-slide,
+  body.markc-slides-mode .markc-step {
+    transition: none !important;
+  }
+}
+
+/* --- Speaker Notes --- */
+.markc-slide-notes {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  border: 1px dashed var(--slide-frame-border);
+  background: var(--slide-code-bg);
+  font-family: var(--slide-font-heading);
+  font-size: 17px;
+  color: var(--slide-muted);
+}
+
+.markc-slide-notes p,
+.markc-slide-notes li {
+  font-family: var(--slide-font-heading);
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--slide-muted);
+}
+
+body.markc-slides-mode.show-notes .markc-slide-notes {
+  display: block;
+}
+
+/* --- Whisper-quiet Back-to-index link --- */
+.markc-slides-home {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 4px 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--slide-muted);
+  font-family: var(--slide-font-heading);
+  font-size: 13px;
+  text-decoration: none;
+  opacity: 0.35;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.markc-slides-home:hover {
+  opacity: 1;
+  color: var(--slide-fg);
+  border-color: var(--slide-frame-border);
+  background: var(--slide-card-bg);
+}
+
+/* --- Minimal Corner Slide Counter (expands controls quietly on hover) --- */
+.markc-slides-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 6px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.markc-slides-hud:hover,
+.markc-slides-hud:focus-within {
+  background: color-mix(in srgb, var(--slide-card-bg) 94%, transparent);
+  border-color: var(--slide-frame-border);
+}
+
+.markc-hud-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(6px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.markc-slides-hud:hover .markc-hud-tools,
+.markc-slides-hud:focus-within .markc-hud-tools,
+body.markc-slides-mode[data-slide-view="read"] .markc-hud-tools {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.markc-hud-sep {
+  width: 1px;
+  height: 13px;
+  background: var(--slide-frame-border);
+  margin: 0 3px;
+}
+
+.markc-hud-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--slide-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.markc-hud-btn:hover {
+  background: var(--slide-purple-soft);
+  color: var(--slide-purple);
+}
+
+.markc-hud-btn[aria-pressed="true"] {
+  background: var(--slide-purple-soft);
+  color: var(--slide-purple);
+}
+
+.markc-hud-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+  background: transparent;
+}
+
+.markc-slide-counter {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--slide-muted);
+  opacity: 0.55;
+  padding: 2px 6px;
+  min-width: 46px;
+  text-align: center;
+  user-select: none;
+  border-radius: 4px;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.markc-slides-hud:hover .markc-slide-counter,
+.markc-slide-counter:hover {
+  opacity: 1;
+  color: var(--slide-fg);
+}
+
+/* View & Theme icons */
+body.markc-slides-mode[data-slide-view="present"] .markc-icon-present {
+  display: none;
+}
+body.markc-slides-mode[data-slide-view="read"] .markc-icon-read {
+  display: none;
+}
+html:not([data-theme="dark"]) .markc-slides-hud .markc-icon-sun {
+  display: none;
+}
+html[data-theme="dark"] .markc-slides-hud .markc-icon-moon {
+  display: none;
+}
+
+/* --- Subtle 2px Progress Hairline (purple) --- */
+.markc-slides-progress {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  z-index: 45;
+  background: transparent;
+  pointer-events: none;
+}
+
+.markc-slides-progress-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--slide-purple);
+  opacity: 0.45;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.2s ease;
+}
+
+/* --- Blackout Curtain (`b`) --- */
+.markc-slides-blackout {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #000;
+  cursor: pointer;
+}
+
+/* --- Overview Grid Mode (`o` / `Esc`) --- */
+body.markc-slides-mode.is-overview {
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.markc-overview-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--slide-frame-border);
+  background: color-mix(in srgb, var(--slide-card-bg) 94%, transparent);
+  backdrop-filter: blur(8px);
+  font-family: var(--slide-font-heading);
+}
+
+.markc-overview-bar[hidden] {
+  display: none;
+}
+
+.markc-overview-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--slide-fg);
+}
+
+.markc-overview-hint {
+  font-size: 13px;
+  color: var(--slide-muted);
+  margin-right: auto;
+}
+
+body.markc-slides-mode.is-overview .markc-slides-home,
+body.markc-slides-mode.is-overview .markc-slides-hud,
+body.markc-slides-mode.is-overview .markc-slides-progress {
+  display: none;
+}
+
+body.markc-slides-mode.is-overview .markc-slides-viewport {
+  position: static;
+  display: block;
+  padding: 24px 28px 48px;
+  overflow: visible;
+}
+
+body.markc-slides-mode.is-overview .markc-deck {
+  width: auto;
+  height: auto;
+  transform: none;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 22px;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+body.markc-slides-mode.is-overview .markc-slide {
+  display: block !important;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none !important;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+  cursor: pointer;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 2px solid var(--slide-frame-border);
+}
+
+body.markc-slides-mode.is-overview .markc-slide:hover {
+  border-color: var(--slide-purple);
+  transform: translateY(-2px);
+}
+
+body.markc-slides-mode.is-overview .markc-slide.is-active {
+  border-color: var(--slide-purple);
+  box-shadow: 0 0 0 3px var(--slide-purple-soft);
+}
+
+body.markc-slides-mode.is-overview .markc-slide::after {
+  content: attr(data-slide-num);
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 10;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+body.markc-slides-mode.is-overview .markc-slide-inner {
+  width: var(--slide-width);
+  height: var(--slide-height);
+  border: none;
+  border-radius: 0;
+  transform: scale(var(--overview-scale, 0.25));
+  transform-origin: top left;
+  pointer-events: none;
+}
+
+body.markc-slides-mode.is-overview .markc-step {
+  opacity: 1;
+  transform: none;
+}
+
+/* --- Handout / Reading View (`v` toggle) --- */
+body.markc-slides-mode[data-slide-view="read"] {
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slides-viewport {
+  position: static;
+  display: block;
+  padding: 56px 24px 88px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-deck {
+  width: auto;
+  height: auto;
+  max-width: 960px;
+  margin: 0 auto;
+  transform: none;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide {
+  display: block !important;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none !important;
+  transition: none !important;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide-inner {
+  height: auto;
+  min-height: 200px;
+  padding: 32px 42px;
+  border: 1.5px solid var(--slide-frame-border);
+  border-radius: 7px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide-inner::before {
+  content: attr(data-slide-num);
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--slide-muted);
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide.is-cover h1,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide.is-section h1 {
+  font-size: 38px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide-head h2 {
+  font-size: 28px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide p,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide ul,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide ol,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide .markc-col p,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide .markc-col ul {
+  font-size: 18px;
+  line-height: 1.72;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide .markc-code-pre,
+body.markc-slides-mode[data-slide-view="read"] .markc-slide pre {
+  font-size: 14px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slide table {
+  font-size: 16px;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-step {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slides-progress {
+  display: none;
+}
+
+body.markc-slides-mode[data-slide-view="read"] .markc-slides-hud {
+  opacity: 0.72;
+  border-color: var(--slide-frame-border);
+}
+
+@media (max-width: 720px) {
+  body.markc-slides-mode[data-slide-view="read"] .markc-slide-inner {
+    padding: 22px 18px;
+  }
+  body.markc-slides-mode[data-slide-view="read"] .markc-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* --- Print / Export to 16:9 PDF --- */
+@media print {
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+
+  body.markc-slides-mode {
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  .markc-slide-notes,
+  .markc-slides-home,
+  .markc-slides-hud,
+  .markc-slides-progress,
+  .markc-slides-blackout,
+  .markc-overview-bar {
+    display: none !important;
+  }
+
+  body.markc-slides-mode .markc-slides-viewport {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.markc-slides-mode .markc-deck {
+    width: var(--slide-width) !important;
+    height: auto !important;
+    transform: none !important;
+    display: block !important;
+  }
+
+  body.markc-slides-mode .markc-slide {
+    display: block !important;
+    position: relative !important;
+    inset: auto !important;
+    width: var(--slide-width) !important;
+    height: var(--slide-height) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+    transition: none !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  body.markc-slides-mode .markc-slide:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  body.markc-slides-mode .markc-slide-inner {
+    border: none !important;
+    border-radius: 0 !important;
+  }
+
+  body.markc-slides-mode .markc-step {
+    visibility: visible !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

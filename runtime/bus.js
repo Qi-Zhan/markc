@@ -194,7 +194,12 @@
     }
   }
 
-  function revealElement(el) {
+  const revealHandlers = [];
+  function onReveal(handler) {
+    if (typeof handler === "function") revealHandlers.push(handler);
+  }
+
+  function revealElement(el, opts) {
     let revealed = false;
     let cur = el;
     while (cur && cur !== document.body) {
@@ -210,6 +215,9 @@
         setCodeExpanded(fig, true);
         revealed = true;
       }
+    }
+    for (const handler of revealHandlers) {
+      if (handler(el, opts) === true) revealed = true;
     }
     return revealed;
   }
@@ -256,14 +264,22 @@
     );
   }
 
+  function isElementVisibleInViewport(el) {
+    if (window.getComputedStyle(el).visibility === "hidden") return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0 || rect.width <= 0) return false;
+    if (rect.right <= 0 || rect.left >= window.innerWidth) return false;
+    return true;
+  }
+
   function isInPlaceHighlightable(symbolId) {
     const entry = symbolId ? symbols[symbolId] : null;
     if (!entry || entry.docId !== currentDocId) return false;
     if (entry.kind === "figure") {
       const targets = resolveTargets(symbolId);
       if (targets.length !== 1) return false;
+      if (!isElementVisibleInViewport(targets[0])) return false;
       const rect = targets[0].getBoundingClientRect();
-      if (rect.height <= 0 || rect.width <= 0) return false;
       const visibleTop = Math.max(rect.top, 44);
       const visibleBottom = Math.min(rect.bottom, window.innerHeight - 12);
       const visibleH = Math.max(0, visibleBottom - visibleTop);
@@ -282,8 +298,8 @@
     let minTop = Infinity;
     let maxBottom = -Infinity;
     for (const el of targets) {
+      if (!isElementVisibleInViewport(el)) return false;
       const rect = el.getBoundingClientRect();
-      if (rect.height <= 0 || rect.width <= 0) return false;
       if (rect.top < minTop) minTop = rect.top;
       if (rect.bottom > maxBottom) maxBottom = rect.bottom;
     }
@@ -331,7 +347,7 @@
     }
   }
 
-  window.markc = { preview, navigate, highlight };
+  window.markc = { preview, navigate, highlight, onReveal };
 
   // Correspondences are local to a comparison. An explicit scope can span several figures.
   function syncScope(el) {
@@ -423,7 +439,7 @@
         const showPreview = () => {
           cancelShow();
           preview(symbolId, el, previewHtml);
-          if (symbolId && metricHtml) highlight([symbolId]);
+          if (symbolId && metricHtml) highlight([symbolId], { reveal: false });
         };
 
         el.addEventListener("mouseenter", () => {
@@ -511,7 +527,7 @@
     });
 
   // Reveal and scroll to target inside collapsed `<details>` or focused `::code` on hash load/change
-  function revealCurrentHash() {
+  function revealCurrentHash(opts) {
     const raw = window.location.hash.slice(1);
     if (!raw) return;
     const targetId = decodeURIComponent(raw);
@@ -520,7 +536,7 @@
     if (targets.length === 0) return;
     let revealed = false;
     for (const el of targets) {
-      if (revealElement(el)) revealed = true;
+      if (revealElement(el, opts)) revealed = true;
     }
     const first = targets[0];
     if (
@@ -535,14 +551,16 @@
       for (const el of targets) flashElement(el);
     }
   }
-  // Widget modules run after this script. Wait for their layout on initial figure jumps.
-  if (document.readyState === "loading" && location.hash &&
-      document.querySelector(".markc-diagram-fig:target")) {
-    document.addEventListener("DOMContentLoaded", revealCurrentHash, { once: true });
-  } else {
-    revealCurrentHash();
+  // Let the page shell register reveal handlers and widget modules finish layout first.
+  if (window.location.hash) {
+    const restoreHash = () => revealCurrentHash({ instant: true });
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", restoreHash, { once: true });
+    } else {
+      restoreHash();
+    }
   }
-  window.addEventListener("hashchange", revealCurrentHash);
+  window.addEventListener("hashchange", () => revealCurrentHash());
 
   // Fallback for browsers without ::details-content print support: expand references for print, then restore
   const printOpenedFolds = [];

@@ -396,11 +396,31 @@ export async function compileProject(
     const title =
       typeof parsed.data.title === "string" ? parsed.data.title : docId;
 
+    const rawLayout = parsed.data.layout ?? config.site?.layout ?? "doc";
+    let layout: "doc" | "slides" = "doc";
+    if (rawLayout === "doc" || rawLayout === "slides") {
+      layout = rawLayout;
+    } else {
+      reportError({
+        docId,
+        plugin: "compiler",
+        message: `Invalid layout "${String(rawLayout)}" (expected "doc" or "slides")`,
+      });
+    }
+    if (layout === "slides" && !config.plugins.some((p) => p.name === "slides")) {
+      reportError({
+        docId,
+        plugin: "compiler",
+        message: `Document "${docId}" uses layout "slides" but slidesPlugin() is not registered`,
+      });
+    }
+
     const docCtx: DocContext = {
       ...projectCtx,
       docId,
       filePath,
       title,
+      layout,
       source: parsed.content,
       frontmatter: parsed.data,
       referencedSymbols: new Set<string>(),
@@ -510,6 +530,7 @@ export async function compileProject(
     pages.push({
       docId: ctx.docId,
       title: ctx.title,
+      ...(ctx.layout === "slides" ? { layout: "slides" as const } : {}),
       ...(group ? { group } : {}),
       frontmatter: ctx.frontmatter,
       html,

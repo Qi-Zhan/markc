@@ -50,6 +50,8 @@ export interface CompileError {
   line?: number;
 }
 
+export type DocLayout = "doc" | "slides";
+
 export interface SiteConfig {
   /** Site title used for `<title>` and generated index heading. */
   title?: string;
@@ -59,6 +61,8 @@ export interface SiteConfig {
   favicon?: string;
   /** Optional GitHub repository shown in the navbar (owner/repo or HTTPS URL). */
   githubRepo?: string;
+  /** Default document layout (`"doc"` for editorial articles, `"slides"` for presentations). */
+  layout?: DocLayout;
   /** Root `index.html` behavior: `"list"` (chapter list) or `"first"` (render first doc directly). */
   index?: "list" | "first";
   /** HTML `<html lang="...">` attribute (defaults to `"zh-CN"`). */
@@ -134,6 +138,8 @@ export interface DocContext extends ProjectContext {
   docId: string;
   filePath: string;
   title: string;
+  /** Resolved presentation layout (`"doc"` or `"slides"`), validated once by the compiler. */
+  layout: DocLayout;
   /** Raw Markdown body (after frontmatter stripping) used to parse this document's AST. */
   source?: string;
   frontmatter: Record<string, unknown>;
@@ -184,6 +190,8 @@ export interface DocPlugin {
 export interface WebPageIR {
   docId: string;
   title: string;
+  /** Document presentation layout (omitted or `"doc"` for articles, `"slides"` for decks). */
+  layout?: DocLayout;
   /** Optional group / part metadata when declared via grouped `config.docs`. */
   group?: PageGroup;
   frontmatter: Record<string, unknown>;

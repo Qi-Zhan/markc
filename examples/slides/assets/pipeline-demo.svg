@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 260" role="img" aria-label="markc three-layer compiler pipeline">
+  <rect x="20" y="70" width="210" height="104" rx="12" fill="#f7f5f0" stroke="#d2cec3" stroke-width="1.5"/>
+  <text x="125" y="114" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="650" fill="#18181b">Markdown + 指令</text>
+  <text x="125" y="142" text-anchor="middle" font-family="monospace" font-size="12" fill="#52525b">--- · ::pause · ::code</text>
+  <line x1="230" y1="122" x2="345" y2="122" stroke="#1a4b9c" stroke-width="2"/>
+  <rect x="350" y="70" width="220" height="104" rx="12" fill="#edf3fc" stroke="#1a4b9c" stroke-width="1.8"/>
+  <text x="460" y="114" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="650" fill="#1a4b9c">Layer 1 编译器</text>
+  <text x="460" y="142" text-anchor="middle" font-family="monospace" font-size="12" fill="#3f5a8c">AST · 符号表 · 零断链校验</text>
+  <line x1="570" y1="122" x2="685" y2="62" stroke="#1a4b9c" stroke-width="2"/>
+  <line x1="570" y1="122" x2="685" y2="122" stroke="#1a4b9c" stroke-width="2"/>
+  <line x1="570" y1="122" x2="685" y2="182" stroke="#1a4b9c" stroke-width="2"/>
+  <rect x="690" y="34" width="210" height="54" rx="10" fill="#f7f5f0" stroke="#d2cec3" stroke-width="1.5"/>
+  <text x="795" y="67" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">交互式技术文档</text>
+  <rect x="690" y="95" width="210" height="54" rx="10" fill="#edf3fc" stroke="#1a4b9c" stroke-width="1.8"/>
+  <text x="795" y="128" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="650" fill="#1a4b9c">16:9 网页 Slide</text>
+  <rect x="690" y="156" width="210" height="54" rx="10" fill="#f7f5f0" stroke="#d2cec3" stroke-width="1.5"/>
+  <text x="795" y="189" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#18181b">便携 Raw Markdown</text>
+</svg>

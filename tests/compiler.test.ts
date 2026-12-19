@@ -278,6 +278,8 @@ test("catches unknown directives, dangling refs/cites, missing code regions, and
 
 test("handles nested callouts in Raw Markdown and rejects reserved docIds", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "markc-nested-"));
+  const innerFence = ":::";
+  const outerFence = innerFence + ":";
   await fs.writeFile(
     path.join(tmpDir, "nested.md"),
     [
@@ -285,12 +287,12 @@ test("handles nested callouts in Raw Markdown and rejects reserved docIds", asyn
       "id: nested",
       "---",
       "# Nested",
-      "::::insight[Outer]",
+      `${outerFence}insight[Outer]`,
       "Outer text",
-      ":::note[Inner]",
+      `${innerFence}note[Inner]`,
       "Inner text",
-      ":::",
-      "::::",
+      innerFence,
+      outerFence,
     ].join("\n"),
     "utf8",
   );

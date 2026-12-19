@@ -1,6 +1,9 @@
 # markc
 
-面向技术教程、长篇笔记与研究文档的 Markdown 编译工具。写一份扩展 Markdown 源文件，同时生成**交互式静态网站**和**纯净标准 Markdown**，并在构建期拦截断链、失效引用和过期代码片段。
+面向技术教程、长篇笔记、研究文档与教学幻灯片的 Markdown 编译工具。写一份扩展 Markdown 源文件，同时生成**交互式静态网站 / 网页幻灯片**和**纯净标准 Markdown**，并在构建期拦截断链、失效引用和过期代码片段。
+
+- **在线演示（Slides）**：[qi-zhan.github.io/markc](https://qi-zhan.github.io/markc/)（由本仓库 [`examples/slides/`](examples/slides/) 直接编译部署）
+- **长篇实战示例**：[从零开始的 AI Infra](https://qi-zhan.github.io/ai-infra-from-zero-notes/)
 
 ## 核心特性
 
@@ -11,7 +14,8 @@
   - `:::chart`：直接读取 CSV 在构建期生成内联矢量图表（`line`、`step-line`、`bar`、`bar-stack`、`scatter`、`roofline`，支持分面、端标签、标注与对数刻度），网页端支持悬停读数，Raw 导出自动落盘为静态 SVG/图片。
   - `::diagram`：内联 SVG 架构图，自适应亮暗色主题，支持点击模块跳章节（`data-markc-ref`）以及悬停/键盘聚焦**对照高亮**（`data-markc-sync`）。
   - `::widget`：挂载自定义前端交互模块，并在 Raw 导出时降级为静态回退图。
-- **技术写作专用块**：LaTeX booktabs 风格伪代码（`:::algorithm`，支持行级引用与行尾跳转）、9 种语义提示框（`:::insight`、`:::note`、`:::tip`、`:::important`、`:::warning`、`:::caution`、`:::question`、`:::hardware`、`:::construction`）以及通用折叠块（`:::fold`）。
+- **网页幻灯片（`layout: slides`）**：在文档 frontmatter 或 `site.layout` 开启后，用 `---` 分页、`::pause` 逐段步进、`::columns` / `::col` 多栏排版与 `:::notes` 演讲者备注，直接继承代码切片、伪代码、图表、SVG 联动与引用校验，内置总览网格（`O`）、讲稿阅读视图（`V`）、快捷键提示（`?`）与 16:9 打印导出 PDF。
+- **技术写作专用块**：LaTeX booktabs 风格伪代码（`:::algorithm`，支持行级引用与行尾跳转）、9 种语义提示框（`:::insight`、`:::note`、`:::tip`、`:::important`、`:::warning`、`:::caution`、`:::question`、`:::hardware`、`:::construction`）、多栏布局（`::columns` / `::col`）以及通用折叠块（`:::fold`）。
 - **零断链校验与热重载预览**：`markc check` 在不写盘的情况下校验全部文档与引用；`markc serve` 监听正文、图片、CSV 以及被引用的源码仓库文件，保存即自动重建并刷新浏览器。
 
 ## 快速开始
@@ -144,6 +148,75 @@ end for
 
 网页端加载 `assets/demo.js` 挂载交互界面，Raw Markdown 导出自动降级为 `fallback` 静态图。
 
+### 多栏布局
+
+普通文档和幻灯片都支持分栏。用 `::columns` 开始，`::col` 换到下一栏，`::endcolumns` 恢复通栏。每个指令单独占一行。栏内可直接写代码块、算法、提示框和图表。
+
+```markdown
+::columns{ratio="3:2" gap="24px" class="comparison"}
+
+左栏介绍算法。
+
+::col{class="example"}
+
+:::tip[实现提示]
+右栏给出实现细节。
+:::
+
+::endcolumns
+
+这里恢复通栏。
+```
+
+`ratio` 按列数指定宽度比例，默认等分。`gap` 设置栏间距。`::columns` 上的 `class` 作用于整组，`::col` 上的 `class` 作用于接下来的那一栏。给首栏加样式时，可在 `::columns` 后紧接 `::col{class="left"}`。
+
+普通文档必须显式闭合分栏。一个页面可以放置多组分栏，每组独立书写，禁止嵌套。导出 Raw Markdown 时，各栏按原始顺序展开。
+
+### 网页幻灯片（Slides）
+
+在单篇文档的 frontmatter 中声明 `layout: slides`（或在 `site.layout` 中全局启用），即可将一篇文档编译为 16:9 交互式演示文稿，同时照常输出讲稿级 Raw Markdown：
+
+```markdown
+---
+title: 我的技术分享
+subtitle: 基于 markc 编写
+author: 张三
+layout: slides
+---
+
+# 封面主标题
+
+---
+
+## 第一页 {#slide-1}
+
+默认内容会立即显示。
+
+::pause
+
+按方向键或空格逐步揭示后续段落。
+
+:::notes
+演讲者备注（演示时按 N 展开）。
+:::
+
+---
+
+## 左右对照
+
+左栏写算法。
+
+::col{ratio="3:2" gap="24px" class="example"}
+
+右栏写实现。
+```
+
+Slide 在页尾自动结束分栏。整页分栏时，直接在各栏之间写 `::col`，页首的 `##` 标题保持通栏。首个 `::col` 的 `ratio` 和 `gap` 作用于整组，`class` 作用于该标记之后的一栏。需要通栏导语时，在导语后写 `::columns`。需要通栏结尾时，在结尾前写 `::endcolumns`。
+
+- **分页与分割线**：`---` 表示换页，页内普通分割线使用 `***`；支持 `::slide{layout="section|center|content"}` 手动覆盖版式。
+- **常用快捷键**：`←` / `→` / `Space` 步进与翻页，`Shift+←/→` 整页快进，数字键 + `Enter` 直达页码，`O` 总览网格，`V` 讲稿阅读视图，`N` 备注，`F` 全屏，`B` 黑屏，`?` 快捷键面板。
+- 完整演示源码见 [`examples/slides/`](examples/slides/)，可在本地运行 `pnpm cli serve examples/slides/markc.config.ts` 预览。
+
 ### 图引用
 
 给 `::diagram` 或 `::widget` 加上 `id` 后，可以用 `:ref[上图]{to="fig-demo"}` 引用，也可以用 `:ref[架构图]{to="model#fig-arch"}` 跨章引用。
@@ -155,7 +228,7 @@ end for
 | 字段 | 必填 | 说明 |
 |---|:---:|---|
 | `docs` | 是 | Markdown 入口：单个路径、文件数组、目录路径、glob 模式，或分卷/分组数组（`{ title, description?, docs }[]`，可与普通路径混用） |
-| `site` | 否 | 站点信息：`title`、`brand`、`favicon`、`githubRepo`、`index`（`"list"` \| `"first"`）、`lang`（默认 `"zh-CN"`） |
+| `site` | 否 | 站点信息：`title`、`brand`、`favicon`、`githubRepo`、`index`（`"list"` \| `"first"`）、`layout`（`"doc"` \| `"slides"`，默认 `"doc"`）、`lang`（默认 `"zh-CN"`） |
 | `repos` | 否 | 源码仓库别名映射，如 `{ infra: "../my-repo" }`，供 `::code[@infra/...]` 使用 |
 | `bib` | 否 | BibTeX 文件路径，供 `:cite[...]` 解析并在文末生成参考文献 |
 | `assets` | 否 | 静态资源目录（字符串或数组），原样复制到 `dist/web/` 与 `dist/raw/` |

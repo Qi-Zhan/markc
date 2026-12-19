@@ -275,9 +275,11 @@ export function bibPlugin(): DocPlugin {
           .join("\n");
 
         const heading = resolveBibHeading(ctx);
+        const openAttr = ctx.layout === "slides" ? " open" : "";
         ast.children.push({
           type: "html",
-          value: `<section class="markc-references"><details class="markc-references-fold"><summary class="markc-references-summary"><span class="markc-fold-caret" aria-hidden="true"></span><span class="markc-references-title">${escapeHtml(heading)}</span><span class="markc-references-count">${ctx.citedBibKeys.length}</span></summary><ol>${itemsHtml}</ol></details></section>`,
+          data: { markcRole: "references", title: heading },
+          value: `<section class="markc-references"><details class="markc-references-fold"${openAttr}><summary class="markc-references-summary"><span class="markc-fold-caret" aria-hidden="true"></span><span class="markc-references-title">${escapeHtml(heading)}</span><span class="markc-references-count">${ctx.citedBibKeys.length}</span></summary><ol>${itemsHtml}</ol></details></section>`,
         });
       }
     },

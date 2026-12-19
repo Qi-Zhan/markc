@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 390" role="img" aria-label="Single Markdown source compiled to Web interactive components and portable Raw Markdown">
+  <style>
+    .dos-col-title { font: 600 15px var(--slide-font-heading, system-ui, sans-serif); fill: var(--muted, #555); }
+    .dos-card { fill: var(--surface, #f7f6f2); stroke: var(--border-strong, #c8c4b8); stroke-width: 1.4; }
+    .dos-card-accent { fill: var(--accent-soft, rgba(106,0,95,0.08)); stroke: var(--accent, #6a005f); stroke-width: 1.5; }
+    .dos-label { font: 600 15px var(--slide-font-heading, system-ui, sans-serif); fill: var(--fg, #222); }
+    .dos-mono { font: 500 13.5px var(--font-mono, monospace); fill: var(--fg, #222); }
+    .dos-sub { font: 400 12.5px var(--slide-font-heading, system-ui, sans-serif); fill: var(--muted, #555); }
+    .dos-arrow { fill: none; stroke: var(--border-strong, #c8c4b8); stroke-width: 1.6; }
+    .dos-group { cursor: pointer; }
+  </style>
+
+  <defs>
+    <marker id="dos-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,1 L9,5 L0,9 z" fill="var(--border-strong, #aaa)"/>
+    </marker>
+  </defs>
+
+  <!-- Column headers -->
+  <text class="dos-col-title" x="150" y="28" text-anchor="middle">一份扩展 Markdown 源码</text>
+  <text class="dos-col-title" x="490" y="28" text-anchor="middle">Interactive Web / Slides</text>
+  <text class="dos-col-title" x="830" y="28" text-anchor="middle">Raw Markdown（GitHub / 知乎）</text>
+
+  <!-- Row 1: ::code -->
+  <path class="dos-arrow" d="M 285 84 L 352 84" marker-end="url(#dos-arr)" data-markc-sync="code"/>
+  <path class="dos-arrow" d="M 625 84 L 692 84" marker-end="url(#dos-arr)" data-markc-sync="code"/>
+  <g class="dos-group" data-markc-sync="code" data-markc-ref="markc-slides-demo#code-softmax" tabindex="0">
+    <rect class="dos-card" x="20" y="48" width="260" height="72" rx="10"/>
+    <text class="dos-mono" x="150" y="78" text-anchor="middle">::code[@repo/file#region]</text>
+    <text class="dos-sub" x="150" y="102" text-anchor="middle">源码防漂移切片</text>
+  </g>
+  <g class="dos-group" data-markc-sync="code" data-markc-ref="markc-slides-demo#code-softmax" tabindex="0">
+    <rect class="dos-card-accent" x="360" y="48" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="490" y="78" text-anchor="middle">Shiki 亮暗色 + 行级高亮</text>
+    <text class="dos-sub" x="490" y="102" text-anchor="middle">悬停 :ref 原位聚焦子区域</text>
+  </g>
+  <g class="dos-group" data-markc-sync="code" data-markc-ref="markc-slides-demo#code-softmax" tabindex="0">
+    <rect class="dos-card" x="700" y="48" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="830" y="78" text-anchor="middle">标准 ```lang 围栏代码块</text>
+    <text class="dos-sub" x="830" y="102" text-anchor="middle">自动去缩进并剥离 @region 标记</text>
+  </g>
+
+  <!-- Row 2: :::algorithm -->
+  <path class="dos-arrow" d="M 285 172 L 352 172" marker-end="url(#dos-arr)" data-markc-sync="alg"/>
+  <path class="dos-arrow" d="M 625 172 L 692 172" marker-end="url(#dos-arr)" data-markc-sync="alg"/>
+  <g class="dos-group" data-markc-sync="alg" data-markc-ref="markc-slides-demo#alg-online-softmax" tabindex="0">
+    <rect class="dos-card" x="20" y="136" width="260" height="72" rx="10"/>
+    <text class="dos-mono" x="150" y="166" text-anchor="middle">:::algorithm</text>
+    <text class="dos-sub" x="150" y="190" text-anchor="middle">带行号、数学与 -&gt; 跳转</text>
+  </g>
+  <g class="dos-group" data-markc-sync="alg" data-markc-ref="markc-slides-demo#alg-online-softmax" tabindex="0">
+    <rect class="dos-card-accent" x="360" y="136" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="490" y="166" text-anchor="middle">Booktabs 交互式算法框</text>
+    <text class="dos-sub" x="490" y="190" text-anchor="middle">行尾 -&gt; 支持跨页跳转高亮</text>
+  </g>
+  <g class="dos-group" data-markc-sync="alg" data-markc-ref="markc-slides-demo#alg-online-softmax" tabindex="0">
+    <rect class="dos-card" x="700" y="136" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="830" y="166" text-anchor="middle">LaTeX aligned 多行公式</text>
+    <text class="dos-sub" x="830" y="190" text-anchor="middle">知乎 / GitHub 直接渲染公式与缩进</text>
+  </g>
+
+  <!-- Row 3: :::chart -->
+  <path class="dos-arrow" d="M 285 260 L 352 260" marker-end="url(#dos-arr)" data-markc-sync="chart"/>
+  <path class="dos-arrow" d="M 625 260 L 692 260" marker-end="url(#dos-arr)" data-markc-sync="chart"/>
+  <g class="dos-group" data-markc-sync="chart" data-markc-ref="markc-slides-demo#slide-chart" tabindex="0">
+    <rect class="dos-card" x="20" y="224" width="260" height="72" rx="10"/>
+    <text class="dos-mono" x="150" y="254" text-anchor="middle">:::chart{src="perf.csv"}</text>
+    <text class="dos-sub" x="150" y="278" text-anchor="middle">声明式数据可视化</text>
+  </g>
+  <g class="dos-group" data-markc-sync="chart" data-markc-ref="markc-slides-demo#slide-chart" tabindex="0">
+    <rect class="dos-card-accent" x="360" y="224" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="490" y="254" text-anchor="middle">内联 SVG + 悬停读数卡</text>
+    <text class="dos-sub" x="490" y="278" text-anchor="middle">自动跟随亮暗色主题</text>
+  </g>
+  <g class="dos-group" data-markc-sync="chart" data-markc-ref="markc-slides-demo#slide-chart" tabindex="0">
+    <rect class="dos-card" x="700" y="224" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="830" y="254" text-anchor="middle">自动落盘静态 SVG 图</text>
+    <text class="dos-sub" x="830" y="278" text-anchor="middle">标准 ![title](chart.svg) 引用</text>
+  </g>
+
+  <!-- Row 4: :cite -->
+  <path class="dos-arrow" d="M 285 348 L 352 348" marker-end="url(#dos-arr)" data-markc-sync="bib"/>
+  <path class="dos-arrow" d="M 625 348 L 692 348" marker-end="url(#dos-arr)" data-markc-sync="bib"/>
+  <g class="dos-group" data-markc-sync="bib" data-markc-ref="bib#dao2023fa2" tabindex="0">
+    <rect class="dos-card" x="20" y="312" width="260" height="72" rx="10"/>
+    <text class="dos-mono" x="150" y="342" text-anchor="middle">:cite[dao2023fa2]</text>
+    <text class="dos-sub" x="150" y="366" text-anchor="middle">BibTeX 静态校验</text>
+  </g>
+  <g class="dos-group" data-markc-sync="bib" data-markc-ref="bib#dao2023fa2" tabindex="0">
+    <rect class="dos-card-accent" x="360" y="312" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="490" y="342" text-anchor="middle">悬浮论文卡片 + 文献页</text>
+    <text class="dos-sub" x="490" y="366" text-anchor="middle">点击直达末页参考文献</text>
+  </g>
+  <g class="dos-group" data-markc-sync="bib" data-markc-ref="bib#dao2023fa2" tabindex="0">
+    <rect class="dos-card" x="700" y="312" width="260" height="72" rx="10"/>
+    <text class="dos-label" x="830" y="342" text-anchor="middle">按引用序编号参考文献</text>
+    <text class="dos-sub" x="830" y="366" text-anchor="middle">附完整作者、会议与链接</text>
+  </g>
+</svg>

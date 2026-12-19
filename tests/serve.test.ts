@@ -76,7 +76,8 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
   assert.equal(await page(), initial, "a log write must not change the build revision");
   assert.match(initial, /first_version/);
   assert.match(initial, /EventSource/);
-  assert.doesNotMatch(await fs.readFile(path.join(book, "output/web/intro.html"), "utf8"), /EventSource/);
+  assert.match(initial, /<script data-markc-serve>/);
+  assert.doesNotMatch(await fs.readFile(path.join(book, "output/web/intro.html"), "utf8"), /EventSource|data-markc-serve/);
   assert.equal((await fetch(base)).status, 200);
   assert.equal((await fetch(base + "preview.json")).status, 404);
   const css = await fetch(base + "theme.css");

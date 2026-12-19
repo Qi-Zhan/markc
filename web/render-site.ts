@@ -9,6 +9,7 @@ import { assetUrl, configuredAssetPath } from "../core/static-assets.js";
 import { githubRepoSlug } from "../core/site-config.js";
 import type { CompileResult, MarkcConfig, WebPageIR } from "../core/types.js";
 import type { TocItem } from "../plugins/toc.js";
+import { buildSlidesPageHtml } from "./render-slides.js";
 import { zipDirectory } from "./zip.js";
 
 function renderThemeToggleBtn(isZh: boolean): string {
@@ -123,10 +124,13 @@ function resolveSiteOptions(
  */
 function renderIndexListItems(pages: WebPageIR[]): string {
   return pages
-    .map(
-      (p) =>
-        `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong></a></li>`,
-    )
+    .map((p) => {
+      const badge =
+        p.layout === "slides"
+          ? '<span class="markc-index-badge">SLIDES</span>'
+          : "";
+      return `<li><a href="${escapeHtml(p.docId)}.html"><strong>${escapeHtml(p.title)}</strong>${badge}</a></li>`;
+    })
     .join("\n");
 }
 
@@ -186,6 +190,17 @@ export async function renderStaticSite(
     path.join(MARKC_ROOT, "web/theme.css"),
     path.join(webDir, "theme.css"),
   );
+
+  if (result.pages.some((p) => p.layout === "slides")) {
+    await fs.copyFile(
+      path.join(MARKC_ROOT, "web/slides.css"),
+      path.join(webDir, "slides.css"),
+    );
+    await fs.copyFile(
+      path.join(MARKC_ROOT, "web/slides.js"),
+      path.join(webDir, "slides.js"),
+    );
+  }
 
   await fs.cp(path.join(MARKC_ROOT, "web/fonts"), path.join(webDir, "fonts"), {
     recursive: true,
@@ -342,6 +357,17 @@ function buildPageHtml(
   allPages: WebPageIR[],
   site: ResolvedSiteOptions,
 ): string {
+  if (page.layout === "slides") {
+    return buildSlidesPageHtml(page, {
+      title: site.title,
+      brand: site.brand,
+      lang: site.lang,
+      faviconTag: site.faviconTag,
+      hasIndexLink: site.indexMode === "list" && allPages.length > 1,
+      githubRepo: site.githubRepo,
+    });
+  }
+
   const isZh = site.lang.toLowerCase().startsWith("zh");
   const navActions = renderNavActions(site);
 

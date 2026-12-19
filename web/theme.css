@@ -632,12 +632,12 @@ html[lang^="zh"] .markc-toc-title {
   box-shadow: none;
 }
 
-[data-theme="dark"] .markc-article pre.shiki {
+[data-theme="dark"] pre.shiki {
   color: var(--shiki-dark) !important;
   background-color: var(--surface) !important;
 }
 
-[data-theme="dark"] .markc-article pre.shiki .line > span {
+[data-theme="dark"] pre.shiki .line > span {
   color: var(--shiki-dark) !important;
   background-color: transparent !important;
 }
@@ -1756,6 +1756,44 @@ html:has(.markc-lightbox[open]) {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--muted-faint);
+}
+
+.markc-index-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* ─── Multi-Column Layout (`::columns` / `::col` / `::endcolumns`) ─── */
+.markc-columns {
+  display: grid;
+  gap: var(--markc-col-gap, 24px);
+  align-items: start;
+  margin: 18px 0;
+}
+
+.markc-col {
+  min-width: 0;
+}
+
+.markc-col > :first-child {
+  margin-top: 0;
+}
+
+.markc-col > :last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  .markc-article .markc-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
 }
 
 /* ─── Chapter Pager (Prev / Next) ─── */

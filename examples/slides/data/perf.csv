@@ -1,0 +1,9 @@
+step,tflops,label
+0,0.4,Naive CUDA
+2,8.5,Shared Memory Tile
+5,31.2,Register Blocking
+9,68.4,Vectorized Load (float4)
+13,124.0,Tensor Core (WMMA)
+18,162.5,Double Buffering
+23,189.2,Swizzle Bank-Conflict Free
+28,209.6,Async Pipeline + Unroll
