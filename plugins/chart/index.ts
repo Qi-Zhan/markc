@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
 
+import { resolveAssetUrl } from "../../core/static-assets.js";
 import { rawAnchor } from "../../core/raw-emitter.js";
 import { escapeHtml } from "../../core/parser.js";
 import type { DocContext, DocPlugin } from "../../core/types.js";
@@ -51,7 +52,7 @@ function parseCsv(csvText: string): Array<Record<string, string>> {
   const headers = splitCsvLine(lines[0]);
   return lines.slice(1).map((line) => {
     const cols = splitCsvLine(line);
-    const row: Record<string, string> = {};
+    const row: Record<string, string> = Object.create(null);
     headers.forEach((h, idx) => {
       row[h] = cols[idx] ?? "";
     });
@@ -159,18 +160,35 @@ export function chartPlugin(): DocPlugin {
         const targetCol: string = attrs.target ?? "target";
         const noteCol: string = attrs.note ?? "note";
 
-        const allNumericX = csvRows.every((r) => {
-          const v = Number(r[xCol]);
-          return r[xCol] !== "" && Number.isFinite(v);
-        });
+        // Annotation columns are optional unless explicitly configured.
+        const columns = {
+          x: xCol, y: yCol, series: seriesCol, facet: facetCol,
+          label: attrs.label, annotate: attrs.annotate, target: attrs.target, note: attrs.note,
+        };
+        const missing = Object.entries(columns).filter(
+          ([, col]) => col !== undefined && !Object.hasOwn(csvRows[0], col),
+        );
+        if (missing.length > 0) {
+          const names = missing.map(([key, col]) => `${key}="${col}"`).join(", ");
+          ctx.reportError({
+            docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
+            message: `Chart "${id}" CSV "${src}" is missing columns: ${names}`,
+          });
+          continue;
+        }
+
+        const allNumericX = csvRows.every(r => Number.isFinite(Number(r[xCol])));
         const isCategoricalX = !allNumericX && rawMark !== "roofline";
 
         const parsedRows: ChartRow[] = [];
         for (let rIdx = 0; rIdx < csvRows.length; rIdx++) {
           const r = csvRows[rIdx];
-          if (endLabels && seriesCol && !r[seriesCol]) {
-            ctx.reportError({ docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
-              message: `Chart "${id}" row ${rIdx + 2} is missing a series name in "${seriesCol}"` });
+          const empty = [xCol, seriesCol, facetCol].find(col => col !== undefined && !r[col]);
+          if (empty !== undefined) {
+            ctx.reportError({
+              docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
+              message: `Chart "${id}" row ${rIdx + 2} is missing a value in "${empty}"`,
+            });
             continue;
           }
           const yVal = Number(r[yCol]);
@@ -184,7 +202,7 @@ export function chartPlugin(): DocPlugin {
             continue;
           }
 
-          const xVal = isCategoricalX ? r[xCol] || `row${rIdx + 1}` : Number(r[xCol]);
+          const xVal = isCategoricalX ? r[xCol] : Number(r[xCol]);
           if (!isCategoricalX && !Number.isFinite(xVal as number)) {
             ctx.reportError({
               docId: ctx.docId,
@@ -219,6 +237,14 @@ export function chartPlugin(): DocPlugin {
           continue;
         }
 
+        let fallbackImage = attrs.fallback;
+        if (fallbackImage && !/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(fallbackImage)) {
+          fallbackImage = await resolveAssetUrl(ctx, path.resolve(ctx.config.rootDir, fallbackImage), {
+            docId: ctx.docId, plugin: "chart", line: node.position?.start?.line,
+            message: `Chart fallback asset not found: "${fallbackImage}"`,
+          });
+        }
+
         const spec: ParsedChartSpec = {
           id,
           mark: rawMark,
@@ -241,7 +267,7 @@ export function chartPlugin(): DocPlugin {
           baselineLabel: attrs.baselineLabel ?? "Baseline",
           peakFlops: attrs.peakFlops ? Number(attrs.peakFlops) : undefined,
           memBw: attrs.memBw ? Number(attrs.memBw) : undefined,
-          fallbackImage: attrs.fallback,
+          fallbackImage,
           isCategoricalX,
           rows: parsedRows,
         };

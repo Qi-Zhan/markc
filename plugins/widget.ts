@@ -1,6 +1,6 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
+import { resolveAssetUrl } from "../core/static-assets.js";
 import { rawFigure, registerFigure } from "./figure.js";
 
 import { escapeHtml, extractText } from "../core/parser.js";
@@ -59,35 +59,19 @@ export function widgetPlugin(): DocPlugin {
           continue;
         }
 
-        const src = rawSrc.replace(/^\.\//, "");
-        const absSrc = path.resolve(ctx.config.rootDir, src);
-        ctx.watchFile?.(absSrc);
-        try {
-          await fs.access(absSrc);
-        } catch {
-          ctx.reportError({
-            docId: ctx.docId,
-            plugin: "widget",
-            message: `Widget script not found: "${src}"`,
-            line,
-          });
-          continue;
-        }
+        const absSrc = path.resolve(ctx.config.rootDir, rawSrc);
+        const src = await resolveAssetUrl(ctx, absSrc, {
+          docId: ctx.docId, plugin: "widget", line,
+          message: `Widget script not found: "${rawSrc}"`,
+        }, "script");
+        if (!src) continue;
 
-        const fallback = attrs.fallback?.replace(/^\.\//, "");
-        if (fallback) {
-          const absFallback = path.resolve(ctx.config.rootDir, fallback);
-          ctx.watchFile?.(absFallback);
-          try {
-            await fs.access(absFallback);
-          } catch {
-            ctx.reportError({
-              docId: ctx.docId,
-              plugin: "widget",
-              message: `Widget fallback asset not found: "${fallback}"`,
-              line,
-            });
-          }
+        let fallback: string | undefined;
+        if (attrs.fallback) {
+          fallback = await resolveAssetUrl(ctx, path.resolve(ctx.config.rootDir, attrs.fallback), {
+            docId: ctx.docId, plugin: "widget", line,
+            message: `Widget fallback asset not found: "${attrs.fallback}"`,
+          });
         }
 
         ctx.webOnlyAssets.add(absSrc);

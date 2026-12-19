@@ -58,6 +58,10 @@ markc build              # 完整构建，输出到 outDir
 - `dist/raw/`：降级后的标准 Markdown 及配套静态资源。
 - `dist/ir/`：结构化中间产物与全局符号表 `xref.json`。
 
+这三个目录由 markc 整体替换，请将源文件放在目录外。构建会检查输入路径和目录内的 `.markc-output` 标记。首次升级时，完整的旧版产物会备份到终端提示的 `.markc-build-*` 目录。遇到无法识别的非空目录时，构建会停止。
+
+Markdown 图片和下载链接按所在章节的路径解析。`::diagram`、`::widget` 和图表的 `fallback` 按项目根目录解析。请把下载文件和组件依赖放入 `assets` 配置的目录。
+
 > 预览服务会跟踪正文、配图、图表 CSV 以及正文中引用的代码文件；构建失败时终端打印原因，浏览器保留上一次成功的页面。修改 `markc.config.*` 后需要重启 `markc serve`。
 
 ## 写作语法速查
@@ -102,6 +106,7 @@ markc build              # 完整构建，输出到 outDir
 
 - 支持的 `mark`：`line`、`step-line`、`bar`、`bar-stack`、`scatter`、`roofline`。
 - 常用属性：`x`、`y`、`series`、`facet`、`xLabel`、`yLabel`、`yScale="log"`（使用对数轴建议在 `yLabel` 中注明）、`endLabels="true"`（折线尾直接标出系列名与末值）。
+- 构建会校验横纵轴和显式指定的列名。横轴、分组及分面字段每行都要有值。
 - CSV 中若包含 `annotate`、`target`、`note` 列，会自动生成标注文字、点击跳转与悬停说明。
 
 ### 伪代码算法

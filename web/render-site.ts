@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { copyStaticAssets } from "../core/compiler.js";
+import { prepareOutput } from "../core/output.js";
 import { escapeHtml, renderInlineMathHtml } from "../core/parser.js";
+import { assetUrl, configuredAssetPath } from "../core/static-assets.js";
 import { githubRepoSlug } from "../core/site-config.js";
 import type { CompileResult, MarkcConfig, WebPageIR } from "../core/types.js";
 import type { TocItem } from "../plugins/toc.js";
@@ -102,7 +104,11 @@ function resolveSiteOptions(
   const indexMode =
     config?.site?.index ?? (pageCount <= 1 ? "first" : "list");
 
-  const favicon = config?.site?.favicon?.trim().replace(/^\.\//, "");
+  let favicon = "";
+  if (config?.site?.favicon) {
+    const file = path.resolve(config.rootDir, config.site.favicon);
+    favicon = assetUrl(configuredAssetPath(config, file) ?? path.relative(config.rootDir, file));
+  }
   const faviconTag = favicon
     ? `\n  <link rel="icon" type="${faviconMime(favicon)}" href="${escapeHtml(favicon)}" />`
     : "";
@@ -164,10 +170,9 @@ export async function renderStaticSite(
   config?: MarkcConfig,
 ): Promise<void> {
   const webDir = path.join(outDir, "web");
-  await fs.rm(webDir, { recursive: true, force: true });
-  await fs.mkdir(webDir, { recursive: true });
+  await prepareOutput(webDir);
 
-  await copyStaticAssets(config, webDir);
+  await copyStaticAssets(config, webDir, { files: result.assetFiles });
 
   await fs.copyFile(
     path.join(MARKC_ROOT, "runtime/bus.js"),

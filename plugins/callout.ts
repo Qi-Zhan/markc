@@ -209,10 +209,11 @@ export function calloutPlugin(): DocPlugin {
           return;
         }
         const def = CALLOUT_DEFS[canonical];
-        const customTitle: string = node.data?.calloutCustomTitle ?? "";
-        const rawHeading = customTitle
-          ? `${def.label} · ${customTitle}`
-          : def.label;
+        const label = node.children.find((child: any) => child.data?.directiveLabel);
+        const heading = [{ type: "text", value: def.label }];
+        if (label?.children?.length) {
+          heading.push({ type: "text", value: " · " }, ...label.children);
+        }
 
         const body = (node.children ?? []).filter(
           (c: any) => !c.data?.directiveLabel,
@@ -227,7 +228,7 @@ export function calloutPlugin(): DocPlugin {
               children: [
                 {
                   type: "strong",
-                  children: [{ type: "text", value: rawHeading }],
+                  children: heading,
                 },
               ],
             },

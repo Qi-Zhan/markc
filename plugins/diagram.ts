@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { visit } from "unist-util-visit";
+import { resolveAssetUrl } from "../core/static-assets.js";
 import { rawFigure, registerFigure } from "./figure.js";
 
 import { escapeHtml, extractText } from "../core/parser.js";
@@ -58,28 +59,21 @@ export function diagramPlugin(): DocPlugin {
           continue;
         }
 
-        ctx.watchFile?.(absPath);
-        let svgContent: string;
-        try {
-          svgContent = await fs.readFile(absPath, "utf8");
-        } catch {
-          ctx.reportError({
-            docId: ctx.docId,
-            plugin: "diagram",
-            message: `Diagram SVG not found: "${src}"`,
-            line,
-          });
-          continue;
-        }
+        const url = await resolveAssetUrl(ctx, absPath, {
+          docId: ctx.docId, plugin: "diagram", line,
+          message: `Diagram SVG not found: "${src}"`,
+        });
+        if (!url) continue;
+        const svgContent = await fs.readFile(absPath, "utf8");
 
         const diagramId: string = (attrs.id ?? "").trim();
         const title: string = (attrs.title ?? "").trim();
-        registerFigure(ctx, { id: diagramId, title, src, figureType: "diagram" }, line);
+        registerFigure(ctx, { id: diagramId, title, src: url, figureType: "diagram" }, line);
 
         node.data = {
           ...node.data,
           diagramId,
-          diagramSrc: src,
+          diagramSrc: url,
           diagramTitle: title,
           diagramSvg: svgContent.trim(),
         };

@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
 
+import { outputMarker } from "../core/output.js";
+
 const CRC_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
   let c = i;
@@ -23,7 +25,7 @@ async function collectFiles(dir: string, baseDir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const files: string[] = [];
   for (const entry of entries) {
-    if (entry.name === ".DS_Store") continue;
+    if (entry.name === ".DS_Store" || (dir === baseDir && entry.name === outputMarker)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await collectFiles(full, baseDir)));

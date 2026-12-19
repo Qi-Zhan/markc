@@ -10,9 +10,11 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
+import { visit } from "unist-util-visit";
 
 import { compileProject, writeLayer1Outputs } from "../core/compiler.js";
-import { publishBuild } from "../core/output.js";
+import { outputMarker, publishBuild } from "../core/output.js";
+import { parseMarkdown } from "../core/parser.js";
 import { algorithmPlugin, defaultPlugins } from "../plugins/index.js";
 import { renderStaticSite } from "../web/render-site.js";
 
@@ -277,10 +279,13 @@ test("end labels fit long series names and report missing series data", async t 
     assert.equal(label.querySelector("title")?.textContent, `${name}  2.27`);
   }
 
-  for (const data of ["x,y\n0,12\n", "x,y,split\n0,12,\n"]) {
+  for (const [data, diagnostic] of [
+    ["x,y\n0,12\n", /missing columns.*series="split"/],
+    ["x,y,split\n0,12,\n", /row 2.*value.*split/],
+  ] as const) {
     await fs.writeFile(csv, data);
     const invalid = await compileProject(cfg);
-    assert.match(invalid.errors[0]?.message ?? "", /row 2.*series name.*split/);
+    assert.match(invalid.errors[0]?.message ?? "", diagnostic);
   }
 });
 
@@ -890,4 +895,150 @@ test("local and cross-page figure refs have Raw anchors and cross-page hashes fl
   win.document.querySelector<HTMLAnchorElement>('a[href="#no-img"]')!.click();
   assert.equal(win.location.hash, "#no-img");
   assert.equal(win.document.querySelector("dialog"), null);
+});
+
+test("publication protects inputs and unowned directories, even after a previous build", async t => {
+  const cfg = { ...await project(t), docs: "intro.md", outDir: "." };
+  const web = path.join(cfg.rootDir, "web");
+  await fs.writeFile(path.join(cfg.rootDir, "intro.md"), "# Chapter");
+  await fs.mkdir(web);
+  const source = path.join(web, "source.md");
+  await fs.writeFile(source, "# Original");
+  const conflict = await compileProject({ ...cfg, docs: "web/source.md" });
+  assert.match(conflict.errors[0].message, /overlaps input.*source\.md/);
+
+  async function build() {
+    const result = await compileProject(cfg);
+    assert.deepEqual(result.errors, []);
+    await publishBuild(cfg.rootDir, async stage => {
+      await writeLayer1Outputs(stage, result, cfg);
+      await renderStaticSite(stage, result, cfg);
+    });
+  }
+  await assert.rejects(build(), /without markc ownership/);
+  assert.equal(await fs.readFile(source, "utf8"), "# Original");
+  await assert.rejects(fs.access(path.join(cfg.rootDir, "ir")));
+  await fs.unlink(source);
+  await build();
+
+  // Simulate an existing build created before ownership markers.
+  for (const name of ["ir", "raw", "web"]) {
+    await fs.unlink(path.join(cfg.rootDir, name, outputMarker));
+  }
+  await fs.writeFile(path.join(web, "old.txt"), "keep");
+  await build();
+  await build();
+  const backups = (await fs.readdir(cfg.rootDir)).filter(name => name.startsWith(".markc-build-"));
+  assert.equal(backups.length, 1);
+  assert.equal(await fs.readFile(path.join(cfg.rootDir, backups[0], "previous-web/old.txt"), "utf8"), "keep");
+  const zip = await fs.readFile(path.join(web, "markdown.zip"));
+  assert.equal(zip.includes(outputMarker), false);
+
+  await fs.writeFile(path.join(web, "lib.py"), "answer = 42");
+  await fs.writeFile(path.join(cfg.rootDir, "intro.md"), "::code[@src/web/lib.py]");
+  const marked = await compileProject({ ...cfg, repos: { src: "." } });
+  assert.match(marked.errors[0].message, /overlaps input.*lib\.py/);
+});
+
+test("chart columns are checked before inferring categories or grouping points", async t => {
+  const cfg = await project(t);
+  const md = path.join(cfg.rootDir, "chart.md");
+  const csv = path.join(cfg.rootDir, "steps.csv");
+  await fs.writeFile(csv, "time,loss,split\n1,8,train\n1,7,valid\n20,2,train\n20,3,valid\n");
+  const chart = async (attrs: string) => {
+    await fs.writeFile(md, `:::chart{mark="line" src="steps.csv" ${attrs}}\n:::\n`);
+    return compileProject(cfg);
+  };
+  for (const attrs of ['x="minute" y="loss"', 'x="time" y="loss" series="series"',
+    'x="time" y="loss" facet="panel"', 'x="time" y="loss" target="ref"', 'x="time" y="value"']) {
+    const result = await chart(attrs);
+    assert.match(result.errors[0].message, /steps\.csv.*missing columns/);
+    assert.equal(result.pages.length, 0);
+  }
+  const valid = await chart('x="time" y="loss" series="split"');
+  assert.deepEqual(valid.errors, []);
+  assert.equal(JSDOM.fragment(valid.pages[0].html).querySelectorAll("[data-markc-metric]").length, 4);
+  await fs.writeFile(csv, "time,loss\n,0\n1,2\n");
+  assert.match((await chart('x="time" y="loss"')).errors[0].message, /row 2.*time/);
+});
+
+test("source-relative assets survive flattened output and standalone widget files are shipped", async t => {
+  const cfg = { ...await project(t), docs: "chapters", assets: "assets", site: { favicon: "icon.svg" } };
+  const out = path.join(cfg.rootDir, "dist");
+  await fs.mkdir(path.join(cfg.rootDir, "assets"));
+  await fs.mkdir(path.join(cfg.rootDir, "chapters"));
+  for (const name of ["assets/plot 1.svg", "icon.svg", "chapters/local.svg"]) {
+    await fs.writeFile(path.join(cfg.rootDir, name), "<svg/>");
+  }
+  await fs.writeFile(path.join(cfg.rootDir, "assets/file.csv"), "data");
+  await fs.writeFile(path.join(cfg.rootDir, "demo.js"), "// script");
+  const intro = path.join(cfg.rootDir, "chapters/intro.md");
+  await fs.writeFile(intro, [
+    "# Intro", "![plot](../assets/plot%201.svg?q=1#plot)", "[data](../assets/file.csv)",
+    "![local][fig]", "[fig]: local.svg", "![old](assets/plot%201.svg)",
+    "::diagram[icon.svg]", '::widget[demo.js]{fallback="icon.svg"}',
+  ].join("\n\n"));
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  await writeLayer1Outputs(out, result, cfg);
+  await renderStaticSite(out, result, cfg);
+  for (const output of ["web", "raw"]) {
+    for (const name of ["assets/plot 1.svg", "assets/file.csv", "chapters/local.svg", "icon.svg"]) {
+      await fs.access(path.join(out, output, name));
+    }
+  }
+  await fs.access(path.join(out, "web/demo.js"));
+  await assert.rejects(fs.access(path.join(out, "raw/demo.js")));
+  for (const body of [result.pages[0].html, result.rawMarkdown.intro]) {
+    assert.ok(body.includes("assets/plot%201.svg?q=1#plot"));
+    assert.ok(body.includes("chapters/local.svg"));
+    assert.ok(body.includes("assets/file.csv"));
+    assert.ok(!body.includes("../assets/"));
+  }
+  await fs.writeFile(intro, "![broken](missing.png)\n\n[bad](#typo)");
+  assert.match((await compileProject(cfg)).errors[0].message, /missing.png/);
+  await fs.writeFile(path.join(cfg.rootDir, "private.txt"), "private");
+  await fs.writeFile(intro, "![invalid](../private.txt)");
+  assert.match((await compileProject(cfg)).errors[0].message, /Unknown image type/);
+  await fs.writeFile(intro, "[bad](#typo)");
+  assert.match((await compileProject(cfg)).errors[0].message, /Unknown anchor.*typo/);
+});
+
+test("Markdown and :ref resolve code regions and ranges to physical Web or Raw anchors", async t => {
+  const cfg = { ...await project(t), repos: { src: "." } };
+  await fs.writeFile(path.join(cfg.rootDir, "demo.py"),
+    "x = 0\n# @region: method\ndef main():\n    pass\n# @endregion: method\n");
+  await fs.writeFile(path.join(cfg.rootDir, "code.md"), "# Code\n\n::code[@src/demo.py]{#src}");
+  await fs.writeFile(path.join(cfg.rootDir, "intro.md"), [
+    "[method](code.md?lang=zh#src:method)", "[lines](code.md#src:L2-L3)",
+    ':ref[method]{to="code#src:method"}', ':ref[range]{to="code#src:L2-L3"}',
+  ].join("\n\n"));
+  for (const baseUrl of [undefined, "https://book.example.org/"]) {
+    const result = await compileProject({ ...cfg, baseUrl });
+    assert.deepEqual(result.errors, []);
+    const page = result.pages.find(p => p.docId === "intro")!;
+    const links = [...JSDOM.fragment(page.html).querySelectorAll("a")].map(a => a.getAttribute("href"));
+    assert.deepEqual(links, ["code.html?lang=zh#src:L2", ...Array(3).fill("code.html#src:L2")]);
+    const prefix = baseUrl ? baseUrl + "code.html" : "code.md";
+    const hash = baseUrl ? "#src:L2" : "#src";
+    const raw = result.rawMarkdown.intro;
+    assert.ok(raw.includes(`(${prefix}?lang=zh${hash})`));
+    assert.equal(raw.split(`(${prefix}${hash})`).length - 1, 3);
+  }
+});
+
+test("Raw callout titles retain inline math, code and links as Markdown nodes", async t => {
+  const cfg = await project(t);
+  await fs.writeFile(path.join(cfg.rootDir, "note.md"), [
+    "# Topic {#topic}", "", ":::note[为什么 $k_t$ 要做 $L_2$ 归一化？看 `dim=0` 和 [这里](#topic)]",
+    "Body", ":::",
+  ].join("\n"));
+  const result = await compileProject(cfg);
+  assert.deepEqual(result.errors, []);
+  const ast = parseMarkdown(result.rawMarkdown.note);
+  const math: string[] = [];
+  visit(ast, "inlineMath", (node: any) => { math.push(node.value); });
+  assert.deepEqual(math, ["k_t", "L_2"]);
+  assert.ok(result.rawMarkdown.note.includes("`dim=0`"));
+  assert.ok(result.rawMarkdown.note.includes("[这里](#topic)"));
 });

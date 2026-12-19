@@ -123,6 +123,8 @@ export interface ProjectContext {
   config: MarkcConfig;
   symbols: SymbolRegistry;
   errors: CompileError[];
+  /** Referenced local files, keyed by absolute source path. */
+  assetFiles: Map<string, string>;
   /** Shared plugin state across the whole workspace (e.g. parsed BibTeX map). */
   store: Map<string, unknown>;
   reportError(err: CompileError): void;
@@ -202,6 +204,7 @@ export interface CompileResult {
   rawAssets: Record<string, string>;
   /** Absolute paths of Web-only assets excluded when exporting Raw Markdown. */
   webOnlyAssets: string[];
+  assetFiles?: Record<string, string>;
   xref: XrefManifest;
   errors: CompileError[];
 }

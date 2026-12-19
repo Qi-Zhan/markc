@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 
 import { compileProject, writeLayer1Outputs } from "./core/compiler.js";
-import { publishBuild } from "./core/output.js";
+import { conflictingInput, publishBuild } from "./core/output.js";
 import type { MarkcConfig, ProjectContext, UserMarkcConfig } from "./core/types.js";
 import { defaultPlugins } from "./plugins/index.js";
 import { renderStaticSite } from "./web/render-site.js";
@@ -47,9 +47,14 @@ async function loadConfig(explicitPath?: string): Promise<MarkcConfig> {
     raw = (mod.default ?? mod) as UserMarkcConfig;
   }
 
+  const rootDir = raw.rootDir ? path.resolve(configDir, raw.rootDir) : configDir;
+  const outDir = path.resolve(rootDir, raw.outDir ?? "dist");
+  if (await conflictingInput(outDir, [absPath])) {
+    throw new Error(`Output overlaps config file "${absPath}". Choose another outDir.`);
+  }
   return {
     ...raw,
-    rootDir: raw.rootDir ? path.resolve(configDir, raw.rootDir) : configDir,
+    rootDir,
     plugins: raw.plugins ?? defaultPlugins(),
   };
 }

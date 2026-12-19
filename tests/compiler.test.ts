@@ -15,6 +15,7 @@ test("compiles multi-doc project with code slices, bib, algorithms, charts, asse
   await fs.mkdir(path.join(tmpDir, "assets"), { recursive: true });
   await fs.mkdir(path.join(tmpDir, "repo", "pkg"), { recursive: true });
 
+  await fs.writeFile(path.join(tmpDir, "assets", "steps.png"), "fallback");
   await fs.writeFile(path.join(tmpDir, "assets", "sample.txt"), "asset-ok", "utf8");
 
   await fs.writeFile(

@@ -10,11 +10,11 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 import { emitDocumentLinks, resolveDocumentLinks } from "./document-links.js";
-import { excludedOutputs } from "./output.js";
+import { conflictingInput, excludedOutputs, prepareOutput } from "./output.js";
 import { parseMarkdown, slugify } from "./parser.js";
 import { emitRawMarkdown } from "./raw-emitter.js";
 import { githubRepoSlug } from "./site-config.js";
-import { staticDirectories } from "./static-assets.js";
+import { configuredAssetPath, resolveAssetUrl, staticDirectories } from "./static-assets.js";
 import { SymbolTable } from "./symbols.js";
 import type {
   CompileError,
@@ -326,9 +326,15 @@ export async function compileProject(
   const store = new Map<string, unknown>();
   const directiveRegistry = buildDirectiveRegistry(config.plugins);
 
+  const inputs = new Set(staticDirectories(config).map(dir => dir.src));
+  if (config.bib) inputs.add(path.resolve(config.rootDir, config.bib));
   const projectCtx: ProjectContext = {
     config,
-    watchFile,
+    assetFiles: new Map(),
+    watchFile(file) {
+      inputs.add(file);
+      watchFile?.(file);
+    },
     symbols,
     errors,
     store,
@@ -349,6 +355,7 @@ export async function compileProject(
   const seenDocIds = new Set<string>();
 
   for (const { filePath, group } of docFiles) {
+    inputs.add(filePath);
     const docEntry = path.relative(config.rootDir, filePath) || filePath;
     const rawFile = await fs.readFile(filePath, "utf8");
     const parsed = matter(rawFile);
@@ -442,16 +449,16 @@ export async function compileProject(
   }
   if (config.site?.favicon) {
     const absFavicon = path.resolve(config.rootDir, config.site.favicon);
-    try {
-      await fs.access(absFavicon);
-      webOnlyAssets.add(absFavicon);
-    } catch {
-      reportError({
-        docId: "compiler",
-        plugin: "compiler",
-        message: `Configured site.favicon not found: "${config.site.favicon}"`,
-      });
-    }
+    if (!projectCtx.assetFiles.has(absFavicon)) webOnlyAssets.add(absFavicon);
+    await resolveAssetUrl(projectCtx, absFavicon, {
+      docId: "compiler", plugin: "compiler",
+      message: `Configured site.favicon not found: "${config.site.favicon}"`,
+    });
+  }
+
+  const conflict = await conflictingInput(outputDir, inputs);
+  if (conflict) {
+    reportError({ docId: "compiler", plugin: "compiler", message: `Output overlaps input "${conflict}". Choose another outDir.` });
   }
 
   // Stop before codegen if Pass 1 or Pass 2 reported any compile errors
@@ -532,6 +539,7 @@ export async function compileProject(
     rawMarkdown,
     rawAssets,
     webOnlyAssets: [...webOnlyAssets],
+    assetFiles: Object.fromEntries(projectCtx.assetFiles),
     xref,
     errors,
   };
@@ -544,8 +552,14 @@ export async function compileProject(
 export async function copyStaticAssets(
   config: MarkcConfig | undefined,
   targetDir: string,
-  options?: { exclude?: (absPath: string) => boolean },
+  options?: { exclude?: (absPath: string) => boolean; files?: Record<string, string> },
 ): Promise<void> {
+  for (const [src, dest] of Object.entries(options?.files ?? {})) {
+    if (options?.exclude?.(src) || (config && configuredAssetPath(config, src))) continue;
+    const target = path.join(targetDir, dest);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(src, target);
+  }
   if (!config?.assets) return;
   for (const { src: absSrc, dest: targetSub } of staticDirectories(config)) {
     let stat;
@@ -575,13 +589,12 @@ export async function writeLayer1Outputs(
 ): Promise<void> {
   const irDir = path.join(outDir, "ir");
   const rawDir = path.join(outDir, "raw");
-  await fs.rm(irDir, { recursive: true, force: true });
-  await fs.mkdir(irDir, { recursive: true });
-  await fs.rm(rawDir, { recursive: true, force: true });
-  await fs.mkdir(rawDir, { recursive: true });
+  await prepareOutput(irDir);
+  await prepareOutput(rawDir);
 
   const webOnly = new Set(result.webOnlyAssets);
   await copyStaticAssets(config, rawDir, {
+    files: result.assetFiles,
     exclude: webOnly.size > 0 ? (abs) => webOnly.has(abs) : undefined,
   });
 
