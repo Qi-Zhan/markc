@@ -468,6 +468,52 @@ async function buildDeck(t: TestContext, body: string, files: Record<string, str
   };
 }
 
+test("printing gives each slide its own page box and restores the live deck", async t => {
+  const open = await buildDeck(t, [
+    "# Cover", "", "---", "", "## Results {#results}", "",
+    "::pause", "Answer", "", ":::notes", "Private notes", ":::",
+    "", '::widget[demo.js]{fallback="demo.svg" alt="Static figure"}',
+  ].join("\n"), { "demo.js": "", "demo.svg": "<svg/>" });
+  const { win, doc } = await open("?view=read&theme=dark#results");
+  const print = () => win.dispatchEvent(new win.Event("beforeprint"));
+  const restore = () => win.dispatchEvent(new win.Event("afterprint"));
+
+  // JSDOM has no print preview. Apply the emitted print rules to the same DOM.
+  const sheet = doc.querySelector("style")!.sheet!;
+  const media = Array.from(sheet.cssRules).find(rule => rule.cssText.startsWith("@media print")) as CSSMediaRule;
+  const style = doc.createElement("style");
+  style.textContent = Array.from(media.cssRules, rule => rule.cssText).join("\n");
+  const computed = (selector: string) => win.getComputedStyle(doc.querySelector(selector)!);
+  assert.equal(computed(".markc-widget-print").display, "none");
+  print();
+  doc.head.appendChild(style);
+  assert.equal(computed(".markc-widget-print").display, "block");
+  assert.equal(computed(".markc-widget-mount").display, "none");
+  assert.equal(doc.documentElement.dataset.theme, "light");
+  assert.equal(computed(".markc-slides-viewport").display, "contents");
+  assert.equal(computed(".markc-deck").display, "contents");
+  assert.equal(computed(".markc-slide").breakInside, "avoid");
+  assert.equal(computed(".markc-slide + .markc-slide").breakBefore, "page");
+  assert.equal(computed(".markc-step").visibility, "visible");
+  assert.equal(computed(".markc-slide-notes").display, "none");
+  assert.equal(computed(".markc-slides-hud").display, "none");
+  style.remove();
+  restore();
+  assert.equal(doc.body.dataset.slideView, "read");
+  assert.equal(doc.documentElement.dataset.theme, "dark");
+  assert.equal(win.location.hash, "#results");
+  assert.equal(doc.querySelector(".is-active")?.getAttribute("data-slide-num"), "2");
+
+  win.requestAnimationFrame = cb => { cb(0); return 1; };
+  doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "o" }));
+  assert.equal(doc.body.classList.contains("is-overview"), true);
+  print();
+  assert.equal(doc.body.classList.contains("is-overview"), false);
+  restore();
+  assert.equal(doc.body.classList.contains("is-overview"), true);
+  assert.equal(doc.documentElement.dataset.theme, "dark");
+});
+
 test("diagram navigation keeps the moving slide inside a non-scrollable presentation stage", async t => {
   const open = await buildDeck(t, [
     "## Diagram", "::diagram[menu.svg]", "", "---", "", "## Chart {#slide-chart}", "Plot",

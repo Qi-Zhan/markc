@@ -627,6 +627,24 @@
   }
   window.addEventListener("load", watchOverflow, { once: true });
 
+  // Print the same slide layout from presentation, overview and handout mode.
+  // Keep the live navigation state and the user's saved theme untouched.
+  let printTheme;
+  window.addEventListener("beforeprint", () => {
+    if (printTheme !== undefined) return;
+    printTheme = document.documentElement.dataset.theme;
+    applyTheme("light");
+    document.body.dataset.slideView = "print";
+    document.body.classList.remove("is-overview");
+  });
+  window.addEventListener("afterprint", () => {
+    if (printTheme === undefined) return;
+    applyTheme(printTheme);
+    printTheme = undefined;
+    document.body.dataset.slideView = state.mode === "read" ? "read" : "present";
+    document.body.classList.toggle("is-overview", state.mode === "overview");
+  });
+
   // --- Resize, fullscreen, and numeric hash navigation ---
   window.addEventListener("resize", updateScale);
   document.addEventListener("fullscreenchange", updateScale);

@@ -133,7 +133,7 @@ export function widgetPlugin(): DocPlugin {
       });
     },
 
-    transformWeb(_ctx: DocContext, ast: any) {
+    transformWeb(ctx: DocContext, ast: any) {
       visit(ast, "leafDirective", (node: any, index, parent) => {
         if (
           node.name !== "widget" ||
@@ -156,13 +156,17 @@ export function widgetPlugin(): DocPlugin {
           .map(([k, v]) => ` data-${escapeHtml(k)}="${escapeHtml(v)}"`)
           .join("");
         const title: string = node.data.widgetTitle ?? "";
+        const fallback = node.data.widgetFallback;
+        const printImage = ctx.layout === "slides" && fallback
+          ? `<img class="markc-widget-print" src="${escapeHtml(fallback)}" alt="${escapeHtml(node.data.widgetAlt || title)}" />`
+          : "";
         const caption = title
           ? `<figcaption>${escapeHtml(title)}</figcaption>`
           : "";
 
         parent.children[index] = {
           type: "html",
-          value: `<figure class="markc-widget markc-diagram-fig markc-interactive-widget"${idAttr} data-markc-widget="${escapeHtml(node.data.widgetSrc)}"${targetAttr}${dataAttrs}><div class="markc-widget-mount"></div>${caption}</figure>`,
+          value: `<figure class="markc-widget markc-diagram-fig markc-interactive-widget"${idAttr} data-markc-widget="${escapeHtml(node.data.widgetSrc)}"${targetAttr}${dataAttrs}>${printImage}<div class="markc-widget-mount"></div>${caption}</figure>`,
         };
       });
     },

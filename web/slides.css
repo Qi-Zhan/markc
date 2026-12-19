@@ -1199,6 +1199,10 @@ body.markc-slides-mode[data-slide-view="read"] .markc-slides-hud {
   }
 }
 
+.markc-slide img.markc-widget-print {
+  display: none;
+}
+
 /* --- Print / Export to 16:9 PDF --- */
 @media print {
   @page {
@@ -1207,31 +1211,36 @@ body.markc-slides-mode[data-slide-view="read"] .markc-slides-hud {
   }
 
   body.markc-slides-mode {
-    background: #fff !important;
-    overflow: visible !important;
+    min-height: 0;
+    overflow: visible;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
-  .markc-slide-notes,
-  .markc-slides-home,
-  .markc-slides-hud,
-  .markc-slides-progress,
-  .markc-slides-blackout,
-  .markc-overview-bar {
+  .markc-slide.is-cover h1 {
+    text-wrap: balance;
+  }
+
+  .markc-slide.is-cover .markc-slide-body > .markc-widget:not(.markc-interactive-widget) {
+    min-height: auto;
+  }
+
+  .markc-slide img.markc-widget-print {
+    display: block;
+    width: 100%;
+  }
+
+  .markc-widget-print + .markc-widget-mount,
+  body.markc-slides-mode > :not(.markc-slides-viewport),
+  body.markc-slides-mode .markc-slide-notes {
     display: none !important;
   }
 
-  body.markc-slides-mode .markc-slides-viewport {
-    position: static !important;
-    display: block !important;
-    padding: 0 !important;
-    overflow: visible !important;
-  }
-
+  /* Only slides should generate page boxes. Even a 1px stage border pushes a
+     full-height first slide onto another sheet in Chromium. */
+  body.markc-slides-mode .markc-slides-viewport,
   body.markc-slides-mode .markc-deck {
-    width: var(--slide-width) !important;
-    height: auto !important;
-    transform: none !important;
-    display: block !important;
+    display: contents !important;
   }
 
   body.markc-slides-mode .markc-slide {
@@ -1240,24 +1249,26 @@ body.markc-slides-mode[data-slide-view="read"] .markc-slides-hud {
     inset: auto !important;
     width: var(--slide-width) !important;
     height: var(--slide-height) !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-    transform: none !important;
-    transition: none !important;
-    break-after: page;
-    page-break-after: always;
+    break-inside: avoid;
   }
 
-  body.markc-slides-mode .markc-slide:last-child {
-    break-after: auto;
-    page-break-after: auto;
+  .markc-slide + .markc-slide {
+    break-before: page;
   }
 
   body.markc-slides-mode .markc-slide-inner {
     border: none !important;
     border-radius: 0 !important;
+    height: 100% !important;
+    transform: none !important;
   }
 
+  .markc-slide-inner::before,
+  .markc-slide::after {
+    content: none !important;
+  }
+
+  body.markc-slides-mode .markc-slide,
   body.markc-slides-mode .markc-step {
     visibility: visible !important;
     transition: none !important;
