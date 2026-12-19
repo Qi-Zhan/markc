@@ -468,6 +468,68 @@ async function buildDeck(t: TestContext, body: string, files: Record<string, str
   };
 }
 
+test("diagram navigation keeps the moving slide inside a non-scrollable presentation stage", async t => {
+  const open = await buildDeck(t, [
+    "## Diagram", "::diagram[menu.svg]", "", "---", "", "## Chart {#slide-chart}", "Plot",
+    "", "---", "", "## Next",
+  ].join("\n"), {
+    "menu.svg": '<svg xmlns="http://www.w3.org/2000/svg"><g data-markc-ref="slide-chart"><text>Chart</text></g></svg>',
+  });
+  const { win, doc } = await open();
+  doc.querySelector(".markc-diagram-wrap text")!.dispatchEvent(
+    new win.MouseEvent("click", { bubbles: true, cancelable: true }),
+  );
+  const active = () => doc.querySelector(".markc-slide.is-active")!.getAttribute("data-slide-num");
+  assert.equal(win.location.hash, "#slide-chart");
+  assert.equal(active(), "2");
+  // JSDOM doesn't scroll. Guard the CSS that prevents scrollIntoView from
+  // scrolling the entire stage while the destination is still translated.
+  for (const id of ["markc-slides-viewport", "markc-deck"]) {
+    assert.equal(win.getComputedStyle(doc.getElementById(id)!).overflow, "clip");
+  }
+  assert.equal(win.getComputedStyle(doc.querySelector(".is-active .markc-slide-body")!).overflowY, "auto");
+  doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight" }));
+  assert.equal(active(), "3");
+  doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  assert.equal(active(), "2");
+  doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "v" }));
+  assert.equal(win.getComputedStyle(doc.getElementById("markc-deck")!).overflow, "visible");
+});
+
+test("handout history restores the slide rather than a presentation scroll offset", async t => {
+  const open = await buildDeck(t, [
+    "# Cover", "", "---", "", "## Diagram", ":ref[plot]", "", "---", "", "## Plot {#plot}",
+  ].join("\n"));
+  const { win, doc } = await open("", window => {
+    // JSDOM lacks browser scroll restoration and CSS.escape for numeric hashes.
+    window.history.scrollRestoration = "auto";
+    window.CSS = { escape: (value: string) => value } as typeof CSS;
+  });
+  const key = (key: string) => doc.dispatchEvent(new win.KeyboardEvent("keydown", { key }));
+  key("ArrowRight");
+  doc.querySelector<HTMLAnchorElement>(".markc-ref")!.click();
+  key("v");
+  assert.equal(win.history.scrollRestoration, "manual");
+  assert.equal(win.location.hash, "#plot");
+
+  const scrolls: string[] = [];
+  win.Element.prototype.scrollIntoView = function () {
+    scrolls.push(this.closest(".markc-slide")!.getAttribute("data-slide-num")!);
+  };
+  const traverse = async (direction: "back" | "forward") => {
+    const changed = new Promise<void>(resolve => win.addEventListener("hashchange", () => resolve(), { once: true }));
+    win.history[direction]();
+    await changed;
+  };
+  await traverse("back");
+  assert.equal(win.location.hash, "#2");
+  assert.equal(scrolls.at(-1), "2");
+  assert.equal(doc.querySelector(".is-active")!.getAttribute("data-slide-num"), "2");
+  await traverse("forward");
+  assert.equal(win.location.hash, "#plot");
+  assert.equal(scrolls.at(-1), "3");
+});
+
 test("chart hover previews without navigating, while a click reveals the target slide and step", async t => {
   const open = await buildDeck(t, [
     "## Chart", ':::chart{src="bench.csv" x="x" y="y"}', ":::",
@@ -550,6 +612,7 @@ test("scrolling a handout updates the counter, hash and return position for keyb
     slide.getBoundingClientRect = () => new win.DOMRect(0, (i - centered) * win.innerHeight, 640, win.innerHeight);
   }
   win.dispatchEvent(new win.Event("scroll"));
+  win.dispatchEvent(new win.Event("scrollend"));
   assert.equal(doc.getElementById("markc-slide-counter")!.textContent, "2 / 3");
   assert.equal(win.location.hash, "#2");
   doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "v" }));
@@ -559,6 +622,7 @@ test("scrolling a handout updates the counter, hash and return position for keyb
   toggle.click();
   centered = 2;
   win.dispatchEvent(new win.Event("scroll"));
+  win.dispatchEvent(new win.Event("scrollend"));
   toggle.click();
   assert.equal(doc.querySelector(".is-active"), slides[2]);
   assert.equal(win.location.hash, "#3");

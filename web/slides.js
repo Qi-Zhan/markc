@@ -14,6 +14,10 @@
   const slides = Array.from(deck.querySelectorAll(":scope > .markc-slide"));
   if (slides.length === 0) return;
 
+  // A presentation history entry always has scrollY=0. Restore by slide/step
+  // across view changes instead of letting the browser restore that offset.
+  if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+
   // The same ordered list drives keyboard steps, #N.S and jumps into nested steps.
   const stepsBySlide = slides.map(slide => Array.from(slide.querySelectorAll(".markc-step")));
 
@@ -214,7 +218,7 @@
       if (isRead && (modeChanged || opts.scrollInRead)) {
         const slide = slides[next.index];
         slide.scrollIntoView({
-          behavior: modeChanged ? "instant" : "smooth",
+          behavior: modeChanged || opts.instant ? "instant" : "smooth",
           block: slide.clientHeight > window.innerHeight ? "start" : "center",
         });
       }
@@ -226,7 +230,9 @@
     const next = normalize({ ...prev, ...patch });
     state = next;
     render(prev, next, opts);
-    if (opts.syncHash !== false) {
+    // A mode-only switch must preserve the current symbol URL.
+    const moved = prev.index !== next.index || prev.step !== next.step;
+    if (opts.syncHash !== false && (moved || !window.location.hash)) {
       syncHash(next);
     }
   }
@@ -243,7 +249,9 @@
     if (index >= 0 && index !== state.index) navigateTo({ index, step: 0 });
   }
 
-  window.addEventListener("scroll", followReadingPosition, { passive: true });
+  // Intermediate frames of a smooth jump must not overwrite its destination.
+  const readingEvent = "onscrollend" in window ? "scrollend" : "scroll";
+  window.addEventListener(readingEvent, followReadingPosition, { passive: true });
 
   function next() {
     if (state.mode === "read") {
@@ -625,7 +633,7 @@
   window.addEventListener("hashchange", () => {
     const parsed = parseNumericHash(window.location.hash);
     if (parsed) {
-      navigateTo(parsed, { syncHash: false });
+      navigateTo(parsed, { syncHash: false, scrollInRead: true, instant: true });
     }
   });
 

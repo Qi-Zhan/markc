@@ -55,7 +55,8 @@ body.markc-slides-mode {
 [data-theme="dark"] .markc-slide green { color: #7ee787; }
 [data-theme="dark"] .markc-slide blue { color: #79c0ff; }
 
-/* --- Presentation Viewport & Scaled Stage --- */
+/* Keep both frames non-scrollable: scrollIntoView can otherwise pan the stage
+   toward an incoming slide before its translate transition finishes. */
 body.markc-slides-mode[data-slide-view="present"] .markc-slides-viewport {
   position: fixed;
   inset: 0;
@@ -63,7 +64,7 @@ body.markc-slides-mode[data-slide-view="present"] .markc-slides-viewport {
   align-items: center;
   justify-content: center;
   padding: 16px 22px 38px;
-  overflow: hidden;
+  overflow: clip;
 }
 
 body.markc-slides-mode[data-slide-view="present"]:fullscreen .markc-slides-viewport,
@@ -83,7 +84,7 @@ body.markc-slides-mode[data-slide-view="present"] .markc-deck {
   background: var(--slide-card-bg);
   border: 1.5px solid var(--slide-frame-border);
   border-radius: 7px;
-  overflow: hidden;
+  overflow: clip;
 }
 
 body.markc-slides-mode[data-slide-view="present"].is-fullscreen .markc-deck {
