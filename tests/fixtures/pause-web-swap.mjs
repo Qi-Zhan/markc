@@ -15,6 +15,8 @@ fs.rename = async (from, to) => {
   await new Promise(resolve => {
     resume = resolve;
     process.once("SIGTERM", resolve);
+    // The next request must start after the rename AND after the release hook is armed.
+    console.log("[fixture] web swap paused");
   });
   process.off("SIGTERM", resume);
   resume = undefined;
