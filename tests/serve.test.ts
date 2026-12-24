@@ -4,7 +4,7 @@ import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +22,7 @@ async function until(
   }
 }
 
-test("serve publishes, reloads referenced sources, and recovers from a broken edit", async t => {
+async function startPreview(t: TestContext, ...args: string[]) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "markc-serve-"));
   const book = path.join(tmp, "book");
   const source = path.join(tmp, "src");
@@ -36,11 +36,11 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
     docs: "*.md", repos: { src: "../src" }, outDir: "output",
   }));
   const started = performance.now();
-  const proc = spawn(process.execPath, ["--import", pauseWebSwap, bin, "serve", "preview.json", "--port", "0"], { cwd: book });
+  const proc = spawn(process.execPath, ["--import", pauseWebSwap, bin, "serve", "preview.json", "--port", "0", ...args], { cwd: book });
   const exited = once(proc, "exit");
-  let stdout = "", stderr = "";
-  proc.stdout.on("data", chunk => { stdout += chunk; });
-  proc.stderr.on("data", chunk => { stderr += chunk; });
+  const logs = { stdout: "", stderr: "" };
+  proc.stdout.on("data", chunk => { logs.stdout += chunk; });
+  proc.stderr.on("data", chunk => { logs.stderr += chunk; });
   const controller = new AbortController();
   t.after(async () => {
     controller.abort();
@@ -51,20 +51,37 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
 
   const previewDetails = () => [
     `elapsed=${Math.round(performance.now() - started)}ms, exit=${proc.exitCode}, signal=${proc.signalCode}`,
-    `stdout: ${stdout.trimEnd() || "(empty)"}`,
-    `stderr: ${stderr.trimEnd() || "(empty)"}`,
+    `stdout: ${logs.stdout.trimEnd() || "(empty)"}`,
+    `stderr: ${logs.stderr.trimEnd() || "(empty)"}`,
   ].join("\n");
   await until(() => {
     if (proc.exitCode !== null || proc.signalCode !== null) {
       throw new Error(`Preview exited before reporting its URL\n${previewDetails()}`);
     }
-    return stdout.includes("Preview:");
+    return logs.stdout.includes("Preview:");
   }, {
     // The URL is announced after the cold CLI load and first complete build.
     timeoutMs: 30_000,
     timeoutMessage: () => `Timed out waiting for the preview URL\n${previewDetails()}`,
   });
-  const base = stdout.match(/Preview: (http:\/\/127\.0\.0\.1:\d+\/)/)![1];
+  const base = logs.stdout.match(/Preview: (http:\/\/\S+\/)/)![1];
+  return { book, source, chapter, markdown, base, controller, logs, previewDetails };
+}
+
+test("serve binds --host and prints a usable IPv6 preview URL", async t => {
+  if (!Object.values(os.networkInterfaces()).flat().some(addr => addr?.address === "::1")) {
+    return t.skip("IPv6 loopback unavailable");
+  }
+  const { base } = await startPreview(t, "--host", "::1");
+  assert.match(base, /^http:\/\/\[::1\]:\d+\/$/);
+  const response = await fetch(base + "intro.html", { signal: AbortSignal.timeout(10_000) });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /first_version/);
+});
+
+test("serve publishes, reloads referenced sources, and recovers from a broken edit", async t => {
+  const { book, source, chapter, markdown, base, controller, logs, previewDetails } = await startPreview(t);
+  assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   // until() can check its deadline only between completed requests.
   const request = (file: string, method = "GET") =>
     fetch(base + file, { method, signal: AbortSignal.timeout(10_000) });
@@ -110,13 +127,13 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
   assert.ok(initial.includes(revision));
 
   await fs.writeFile(chapter, "# Example\n\n:ref[missing]");
-  await until(() => stderr.includes("Unresolved reference"));
+  await until(() => logs.stderr.includes("Unresolved reference"));
   assert.equal(await page(), initial);
 
   await fs.writeFile(chapter, markdown + "\nRepaired chapter\n");
   // Polling the page here could lose the race halfway through sendFile: the
   // request would await the build while the fixture waited for another request.
-  await until(() => stdout.includes("[fixture] web swap paused"), {
+  await until(() => logs.stdout.includes("[fixture] web swap paused"), {
     timeoutMessage: () => "Timed out waiting for the web directory swap\n" + previewDetails(),
   });
   const repaired = await page();
@@ -128,7 +145,7 @@ test("serve publishes, reloads referenced sources, and recovers from a broken ed
   await fs.writeFile(path.join(source, "example.py"), "second_version");
   await until(async () => (await page()).includes("second_version"));
   await fs.writeFile(chapter, markdown.replace("example.py", "new.py"));
-  await until(() => stderr.includes("Source file not found: new.py"));
+  await until(() => logs.stderr.includes("Source file not found: new.py"));
   await fs.writeFile(path.join(source, "new.py"), "new_dependency");
   await until(async () => (await page()).includes("new_dependency"));
 

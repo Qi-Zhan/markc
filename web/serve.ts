@@ -110,7 +110,7 @@ function watchInputs(config: MarkcConfig, outDir: string, changed: () => void) {
 
 export async function serve(
   config: MarkcConfig,
-  port: number,
+  { host, port }: { host: string; port: number },
   build: (watchFile: (file: string) => void) => Promise<void>,
 ) {
   const outDir = path.resolve(config.rootDir, config.outDir ?? "dist");
@@ -212,7 +212,7 @@ export async function serve(
   try {
     const listening = once(server, "listening");
     const watching = once(watcher, "ready");
-    server.listen(port, "127.0.0.1");
+    server.listen({ host, port });
     await Promise.race([Promise.all([listening, watching]), stopped]);
     if (stopping) return;
     watcher.on("error", error => console.error("[markc] Watch error:", error));
@@ -221,7 +221,11 @@ export async function serve(
     if (stopping) return;
     const address = server.address();
     if (address && typeof address === "object") {
-      console.log(`[markc] Preview: http://127.0.0.1:${address.port}/ (watching for changes)`);
+      const bound = address.address;
+      const local = bound === "0.0.0.0" ? "127.0.0.1" : bound === "::" ? "::1" : bound;
+      const urlHost = address.family === "IPv6" ? `[${local}]` : local;
+      console.log(`[markc] Preview: http://${urlHost}:${address.port}/ (watching for changes)`);
+      if (bound !== local) console.log(`[markc] Listening on all interfaces (${bound})`);
     }
     await stopped;
   } finally {

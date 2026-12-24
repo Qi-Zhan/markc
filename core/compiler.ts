@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { JSDOM } from "jsdom";
@@ -10,7 +11,7 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 import { emitDocumentLinks, resolveDocumentLinks } from "./document-links.js";
-import { conflictingInput, excludedOutputs, prepareOutput } from "./output.js";
+import { conflictingInput, containsPath, excludedOutputs, prepareOutput } from "./output.js";
 import { parseMarkdown, slugify } from "./parser.js";
 import { emitRawMarkdown } from "./raw-emitter.js";
 import { githubRepoSlug } from "./site-config.js";
@@ -115,21 +116,18 @@ async function resolveDocFiles(
     for (const entry of patterns) {
       if (GLOB_MAGIC_RE.test(entry)) {
         const matches: string[] = [];
-        const exclude = (relativePath: string) => {
-          const abs = path.resolve(rootDir, relativePath);
-          return outputs.some(dir => abs === dir || abs.startsWith(dir + path.sep))
-            || relativePath.split(path.sep).some(part => IGNORED_DIRS.has(part));
+        // Node 22 can pass just a basename to string-mode exclude, even deep in the tree.
+        // Dirents retain the parent path. Some patterns bypass exclude, so check matches too.
+        const exclude = (file: Dirent) => {
+          const abs = path.join(file.parentPath, file.name);
+          return outputs.some(dir => containsPath(dir, abs))
+            || path.relative(rootDir, abs).split(path.sep).some(part => IGNORED_DIRS.has(part));
         };
-        for await (const rel of fs.glob(entry, { cwd: rootDir, exclude })) {
-          const abs = path.resolve(rootDir, rel);
-          try {
-            const stat = await fs.stat(abs);
-            if (stat.isFile()) {
-              matches.push(abs);
-            }
-          } catch {
-            // Ignore disappeared match
-          }
+        for await (const file of fs.glob(entry, { cwd: rootDir, withFileTypes: true, exclude })) {
+          if (exclude(file)) continue;
+          const abs = path.join(file.parentPath, file.name);
+          const stat = file.isSymbolicLink() ? await fs.stat(abs).catch(() => null) : file;
+          if (stat?.isFile()) matches.push(abs);
         }
         matches.sort(naturalCompare);
         if (matches.length === 0) {

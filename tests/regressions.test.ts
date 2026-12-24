@@ -187,6 +187,20 @@ test("repeated directory and glob builds skip the configured output and retire d
   await fs.access(path.join(dest, "web/one.html"));
 });
 
+test("globs exclude output by path, even with same-named source folders and fixed-depth patterns", async t => {
+  const cfg = { ...await project(t), outDir: "output" };
+  for (const file of ["output/raw/generated.md", "src/output/chapter.md", "src/node_modules/vendor.md"]) {
+    const abs = path.join(cfg.rootDir, file);
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await fs.writeFile(abs, "# Example");
+  }
+  for (const docs of ["**/*.md", "*/*/*.md"]) {
+    const result = await compileProject({ ...cfg, docs });
+    assert.deepEqual(result.errors, [], docs);
+    assert.deepEqual(result.pages.map(page => page.docId), ["chapter"], docs);
+  }
+});
+
 test("root output skips generated chapters for directory and glob discovery", async t => {
   const cfg = { ...await project(t), outDir: "." };
   const chapter = "# Notes\n";

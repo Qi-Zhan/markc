@@ -22,6 +22,8 @@
 
 ### 1. 安装 CLI
 
+推荐使用 Node.js 22.14 或更高版本和 pnpm。
+
 ```bash
 pnpm install
 pnpm link --global
@@ -50,9 +52,12 @@ export default {
 ```bash
 markc serve              # 启动本地预览（默认 http://127.0.0.1:8766/），保存自动刷新
 markc serve --port 9000  # 指定预览端口
+markc serve --host 0.0.0.0 --port 9000  # 监听所有 IPv4 网卡，供局域网设备预览
 markc check              # 静态校验全部文档（悬空引用 / 缺失代码标记 / 未知指令均非零退出）
 markc build              # 完整构建，输出到 outDir
 ```
+
+默认仅本机可访问。`--host` 接受主机名、IPv4 或 IPv6 地址（如 `::1`）。预览服务没有登录验证，请只在可信网络使用 `0.0.0.0`，其他设备通过这台电脑的局域网 IP 和指定端口访问。
 
 也可以显式指定配置文件路径：`markc build path/to/markc.config.ts`。
 

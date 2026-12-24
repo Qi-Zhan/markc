@@ -9,7 +9,7 @@ import type { MarkcConfig, ProjectContext, UserMarkcConfig } from "./core/types.
 import { defaultPlugins } from "./plugins/index.js";
 import { renderStaticSite } from "./web/render-site.js";
 
-const USAGE = "Usage: markc <build|check|serve> [config-file] (serve options: --port <port>)";
+const USAGE = "Usage: markc <build|check|serve> [config-file] (serve options: --host <host> --port <port>)";
 const DEFAULT_CONFIG_CANDIDATES = [
   "markc.config.ts",
   "markc.config.mjs",
@@ -93,7 +93,7 @@ async function main() {
   const command = process.argv[2] ?? "build";
   const { positionals, values } = parseArgs({
     args: process.argv.slice(3),
-    options: { port: { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: { host: { type: "string" }, port: { type: "string" }, help: { type: "boolean", short: "h" } },
     allowPositionals: true,
   });
   if (values.help || ["-h", "--help", "help"].includes(command)) {
@@ -101,16 +101,18 @@ async function main() {
     return;
   }
   if (!["build", "check", "serve"].includes(command) || positionals.length > 1 ||
-      (values.port !== undefined && command !== "serve")) throw new Error(USAGE);
+      (command !== "serve" && (values.port !== undefined || values.host !== undefined))) throw new Error(USAGE);
 
   const config = await loadConfig(positionals[0]);
   if (command === "serve") {
+    const host = values.host?.trim() ?? "127.0.0.1";
+    if (!host) throw new Error("--host requires a hostname or IP address");
     const port = Number(values.port ?? 8766);
     if (!/^\d+$/.test(values.port ?? "8766") || !Number.isInteger(port) || port > 65535) {
       throw new Error("--port must be an integer from 0 to 65535");
     }
     const { serve } = await import("./web/serve.js");
-    await serve(config, port, watchFile => compile(config, true, watchFile));
+    await serve(config, { host, port }, watchFile => compile(config, true, watchFile));
   } else {
     await compile(config, command === "build");
   }
